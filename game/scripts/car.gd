@@ -78,7 +78,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	for i in st.get_contact_count():
 		var imp := st.get_contact_impulse(i).length() / mass; var o := st.get_contact_collider_object(i)
 		if imp > 1.6 and last_hit <= 0: last_hit = .12; call_deferred("impact", imp, st.get_contact_local_position(i), o)
-func impact(imp: float, at: Vector3, o: Object) -> void:
+func impact(imp: float, at: Vector3, o) -> void:
+	if not is_instance_valid(o): o = null
 	var near: bool = G.player and global_position.distance_to(G.player.global_position) < 60
 	if o is RigidBody3D and o.is_in_group("cars"):
 		if o.mode == "idle" and o.freeze: o.freeze = false; o.apply_impulse(linear_velocity * mass * .25, at - o.global_position)

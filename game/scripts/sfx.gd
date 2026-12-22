@@ -16,7 +16,10 @@ func _ready() -> void:
 	for i in 5: var p := AudioStreamPlayer.new(); add_child(p); uip.append(p)
 	for p in [eng, eng2, sk, amb, rainp, mus]: add_child(p)
 	add_child(sir); sir.unit_size = 16; sir.max_distance = 260
-	s = load("res://data/sfx.res").get_meta("s"); tracks = {1: s.song1, 2: s.song2, 3: s.song3}; made = true; ready2()
+	s = load("res://data/sfx.res").get_meta("s")
+	# Godot plays the sample AT loop_end, so it must be inside the data. One past the end reads memory that is not ours and can kill the game (the siren did).
+	for w: AudioStreamWAV in s.values(): if w.loop_mode != AudioStreamWAV.LOOP_DISABLED: w.loop_end = mini(w.loop_end, w.data.size() / 2 - 1)
+	tracks = {1: s.song1, 2: s.song2, 3: s.song3}; made = true; ready2()
 func ready2() -> void: eng.stream = s.eng; eng2.stream = s.eng2; sk.stream = s.skid; amb.stream = s.amb; rainp.stream = s.rain; sir.stream = s.siren; amb.volume_db = -26; amb.play()
 func play3d(n: String, at: Vector3, db := 0.0) -> void:
 	if not made or not s.has(n): return

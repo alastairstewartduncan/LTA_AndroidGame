@@ -1,0 +1,34 @@
+name: Crash test
+on:
+  push:
+    branches: [ crashfix ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          bash ci/setup.sh 4.6.3; bash ci/build.sh 4.6.3 test-after.apk test
+          bash ci/build.sh 4.6.3 LTA.apk && $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --print-certs LTA.apk
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 5120M
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash ci/emu.sh
+      - if: always()
+        run: |
+          cp LTA.apk shots/ ; cd shots && git init -q && git checkout -q -b test-output && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm out
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-output
