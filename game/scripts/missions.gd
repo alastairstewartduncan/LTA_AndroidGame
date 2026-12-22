@@ -63,7 +63,7 @@ func interact() -> bool:
 func respray() -> bool:
 	for s in shops: if s.t == "spray" and near(s.p, 8) and G.player.car:
 		if G.data.money < 200: G.toast.emit("£200 for a respray", false); return true
-		G.pay(-200, "Resprayed. The law have lost you"); var c: RigidBody3D = G.player.car; c.recolor(G.PAINTS[randi() % 16], .6); c.hp = 1000; c.hurt(0, null); c.fire_t = -1; if c.smoke: c.smoke.queue_free(); c.smoke = null
+		G.pay(-200, "Resprayed. The law have lost you"); var c: RigidBody3D = G.player.car; c.recolor(G.PAINTS[randi() % 16], .6); c.hp = 1000; c.hurt(0, null); c.fire_t = -1; c.drop_smoke()
 		G.wanted = 0; for q in get_tree().get_nodes_in_group("cars"): if q.mode == "cop": q.repath = 0
 		return true
 	return false

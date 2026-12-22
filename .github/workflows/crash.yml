@@ -14,7 +14,11 @@ jobs:
       - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - run: for v in 4.5.1 4.5.2; do bash ci/setup.sh $v; bash ci/build.sh $v test-$v.apk test; done
+      - run: |
+          git fetch --depth 1 origin main && git worktree add /tmp/before FETCH_HEAD
+          bash ci/setup.sh 4.5.1; bash ci/build.sh 4.5.1 test-before.apk test /tmp/before/game
+          bash ci/setup.sh 4.5.2; bash ci/build.sh 4.5.2 test-after.apk test
+          bash ci/build.sh 4.5.2 LTA.apk && $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --print-certs LTA.apk
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -28,5 +32,5 @@ jobs:
           script: bash ci/emu.sh
       - if: always()
         run: |
-          cd shots && git init -q && git checkout -q -b test-output && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm out
+          cp LTA.apk shots/ ; cd shots && git init -q && git checkout -q -b test-output && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm out
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" test-output

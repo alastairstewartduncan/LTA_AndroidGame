@@ -7,7 +7,7 @@ func _ready() -> void:
 	var kinds: Array = G.FLEET.keys(); var n := 0
 	for round_ in 40:
 		if P.car: P.leave_car(true); await wait(.3)
-		P.hp = 100; var q: Array = spots[round_ % spots.size()]; var r := G.nearest_road(Vector3(q[0], 0, q[1])); var c = Car.make(kinds[randi() % kinds.size()]); G.main.add_child(c)
+		P.hp = 100; var q: Array = spots[round_ % spots.size()]; var r := G.nearest_road(Vector3(q[0], 0, q[1])); P.teleport(r.pos + Vector3.UP); var c = Car.make(kinds[randi() % kinds.size()]); G.main.add_child(c)
 		var d: Vector3 = r.dir.rotated(Vector3.UP, randf_range(-.8, .8)); c.look_at_from_position(r.pos + Vector3.UP * .5, r.pos + Vector3.UP * .5 + d); P.teleport(r.pos + Vector3.UP); await wait(.2); P.enter_car(c); if round_ % 3 == 1: G.wanted = 4.0
 		var target = null; var best := 90.0
 		for o in get_tree().get_nodes_in_group("cars"): if o != c and o.global_position.distance_to(c.global_position) < best: best = o.global_position.distance_to(c.global_position); target = o
@@ -19,4 +19,4 @@ func _ready() -> void:
 			c.linear_velocity = Vector3(dd.x, .02, dd.z).normalized() * v; await wait(randf_range(.3, .9))
 			if k == 4: G.main.sparks(c.global_position, 9); c.hurt(randf_range(100, 900), null)
 		await wait(7.0 if round_ % 4 == 0 else 1.5)
-	print("ALL DONE hp ", P.hp); await wait(25); print("SURVIVED"); 
+	print("ALL DONE hp ", P.hp); await wait(25); print("SURVIVED"); if DisplayServer.get_name() == "headless": get_tree().quit()
