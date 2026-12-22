@@ -29,7 +29,7 @@ func _ready() -> void:
 	var f := SystemFont.new(); f.font_names = PackedStringArray(["Roboto Condensed", "sans-serif-condensed", "Roboto", "Inter Display", "Liberation Sans Narrow", "sans-serif"]); f.font_weight = 500; f.font_stretch = 85; font = f
 	var b := SystemFont.new(); b.font_names = f.font_names; b.font_weight = 800; b.font_stretch = 80; bold = b
 	mapt = ImageTexture.create_from_image(Image.load_from_file("res://data/map.png")) if not ResourceLoader.exists("res://data/map.png") else load("res://data/map.png")
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/minimap.gdshader"); m.set_shader_parameter("map", mapt); mm.material = m; mm.mouse_filter = MOUSE_FILTER_IGNORE; mm.visible = false; mm.show_behind_parent = true; add_child(mm)
+	mm.color = Color(0, 0, 0, 0); mm.mouse_filter = MOUSE_FILTER_IGNORE; mm.visible = false; mm.show_behind_parent = true; add_child(mm)
 	G.toast.connect(func(t, big_): toasts.append([t, 4.5 if big_ else 3.0]); if toasts.size() > 4: toasts.pop_front())
 	th = Theme.new(); th.default_font = font; th.default_font_size = 24
 	var sb := func(c: Color, bc := Color(0, 0, 0, 0)) -> StyleBoxFlat: var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(6); s.set_content_margin_all(14); s.border_color = bc; s.border_width_left = 4 if bc.a > 0 else 0; return s
@@ -39,7 +39,10 @@ func start() -> void:
 	ready_ = true; mm.visible = true; queue_redraw()
 	if int(G.data.mission) == 0:
 		big("LTA", GOLD, 3.5, "Longridge, Lancashire"); G.toast.emit("Walk to the orange ring and talk to Our Kev", true)
-	if G.crashed_last(): menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name(), [])
+	if G.crashed_last():
+		G.crumb("reading report")
+		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  1.0.2 " + RenderingServer.get_current_rendering_method(), [])
+		G.crumb("playing")
 func on_vehicle(_v: bool) -> void: touches.clear(); fire = false; move = Vector2.ZERO; steer = 0; gas = 0; brake = 0; hand = false; aim = false
 func big(t: String, c: Color, d := 3.0, sub := "") -> void: bigt = {"t": t, "c": c, "d": d, "m": d, "s": sub}
 func objective(t: String) -> void: obj = t
@@ -121,7 +124,7 @@ func _process(dt: float) -> void:
 	if not ready_: queue_redraw(); return
 	if mapv: mm.visible = false; queue_redraw(); return
 	layout(); var sz := 200 * S; mm.size = Vector2(sz, sz); mm.position = Vector2(ins + 22 * S, 22 * S); mm.visible = not G.garage.inside and not mapv
-	var p: Vector3 = G.player.global_position; var car = G.player.car; var ang: float = G.player.yaw; mm.material.set_shader_parameter("pos", Vector2((p.x + 1400) / 2800, (p.z + 1400) / 2800)); mm.material.set_shader_parameter("ang", -ang); zoom_ = (.045 if not car else .055 + clampf(car.linear_velocity.length() / 40, 0, 1) * .045); mm.material.set_shader_parameter("zoom", zoom_)
+	var p: Vector3 = G.player.global_position; var car = G.player.car; var ang: float = G.player.yaw; zoom_ = (.045 if not car else .055 + clampf(car.linear_velocity.length() / 40, 0, 1) * .045)
 	# analogue inputs
 	var kb := Vector2(Input.get_axis("ui_left", "ui_right") + float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))); move = kb.limit_length(1); var st := kb.x; gas = maxf(-kb.y, 0); brake = maxf(kb.y, 0); var hb := Input.is_key_pressed(KEY_SPACE)
 	if Input.is_key_pressed(KEY_SHIFT): sprint = true
@@ -220,6 +223,9 @@ func weapon_icon(c: Vector2) -> void:
 	else: var cl: int = G.player.clip.get(w, G.WEAPONS[w].mag); var am: int = G.player.ammo(); txt("%d / %d" % [mini(cl, am), maxi(am - cl, 0)], c + Vector2(0, 74) * S, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 func draw_mini(a: float) -> void:
 	var c := mm.position + mm.size / 2; var R := mm.size.x / 2 * .95; var zoom: float = zoom_; var k := mm.size.x / (2800.0 * zoom * 2); var p: Vector3 = G.player.global_position
+	var pg := PackedVector2Array(); var uv := PackedVector2Array(); var c0 := Vector2((p.x + 1400) / 2800, (p.z + 1400) / 2800)
+	for i in 40: var v := Vector2.RIGHT.rotated(TAU * i / 40); pg.append(c + v * R); uv.append(c0 + v.rotated(-a) * zoom_ * .95)
+	draw_circle(c, mm.size.x / 2, Color(.02, .02, .02, .92)); draw_colored_polygon(pg, Color.WHITE, uv, mapt)
 	var f := func(q: Vector3) -> Vector2: return Vector2(q.x - p.x, q.z - p.z).rotated(a) * k
 	var rt: PackedVector3Array = G.missions.route; var pr := Vector2.INF
 	for i in rt.size():

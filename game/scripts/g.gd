@@ -30,7 +30,7 @@ var seen_t := 0.0
 var shots := 0
 var data := {
 	"money": 750, "hp": 100.0, "armor": 0.0, "weapons": {"fists": 1}, "mission": 0, "owned": [], "stats": {"stolen": 0, "km": 0.0, "kills": 0, "nicked": 0, "floored": 0}, "best": {},
-	"set": {"steer": 0, "gfx": 2, "sens": 1.0, "vol": 1.0, "music": 0.6, "invert": false, "hour": 10.5}
+	"set": {"steer": 0, "gfx": 1, "sens": 1.0, "vol": 1.0, "music": 0.6, "invert": false, "hour": 10.5}
 }
 const FLEET := {
 	"supermini": ["Pendle Pixie 1.0", 1800, 62, 1020, 1.0], "hothatch": ["Calder RS-T", 16500, 205, 1350, 1.22], "saloon": ["Bowland Executive", 9200, 135, 1480, 1.05],
@@ -50,6 +50,7 @@ const WEAPONS := {
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_game()
+	if not data.set.has("v"): data.set.v = 2; data.set.gfx = mini(int(data.set.gfx), 1)
 	if FileAccess.file_exists("user://crumb.txt"): last_run = FileAccess.get_file_as_string("user://crumb.txt")
 	crumb("loading")
 var last_run := ""
@@ -59,6 +60,33 @@ func crumb(t: String) -> void: # tiny black box: survives a hard crash, shown on
 	var f := FileAccess.open("user://crumb.txt", FileAccess.WRITE)
 	if f: f.store_string("\n".join(crumbs)); f.close()
 func crashed_last() -> bool: return last_run != "" and not last_run.ends_with("clean")
+func exit_info() -> String: # ask Android why the previous run ended
+	if not Engine.has_singleton("AndroidRuntime"): return ""
+	var act = Engine.get_singleton("AndroidRuntime").getActivity()
+	if act == null: return ""
+	var am = act.getSystemService("activity")
+	if am == null: return ""
+	var li = am.getHistoricalProcessExitReasons(act.getPackageName(), 0, 1)
+	if li == null or int(li.size()) == 0: return "Android has no exit record"
+	var x = li.get(0); var r := int(x.getReason()); var o := "Android: %s, status %s, memory %d MB" % [{1: "closed itself", 2: "killed by signal", 3: "LOW MEMORY", 4: "app crash (Java)", 5: "NATIVE CRASH", 6: "NOT RESPONDING", 9: "too much resource use", 10: "closed by user", 11: "stopped by user"}.get(r, "reason %d" % r), str(x.getStatus()), int(x.getRss()) / 1024]
+	var d = x.getDescription(); if d != null: o += "\n" + str(d).left(160)
+	if r == 5 or r == 6:
+		var st = x.getTraceInputStream()
+		if st != null:
+			var by = st.readAllBytes()
+			if by is PackedByteArray: o += "\n" + trace_words(by)
+	return o
+func trace_words(by: PackedByteArray) -> String: # readable names out of the crash dump
+	var seen := {}; var out: Array = []; var w := PackedByteArray(); var n := mini(by.size(), 400000)
+	for i in n:
+		var b := by[i]
+		if b >= 32 and b < 127: w.append(b); continue
+		if w.size() > 7:
+			var t := w.get_string_from_ascii()
+			if not seen.has(t) and (t.contains("vulkan") or t.contains("mali") or t.contains("abort") or t.contains("SIG") or t.contains("Jolt") or t.contains("Rendering") or t.contains("std::") or t.contains("libgodot")): seen[t] = 1; out.append(t.left(90))
+		w.clear()
+		if out.size() >= 14: break
+	return "\n".join(out)
 func jload(p: String) -> Variant: return JSON.parse_string(FileAccess.get_file_as_string(p))
 func load_data() -> void:
 	hf = FileAccess.get_file_as_bytes("res://data/height.bin").to_float32_array()

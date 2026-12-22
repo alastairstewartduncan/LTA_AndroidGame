@@ -1,6 +1,6 @@
 # LTA: Longridge Theft Auto
 
-An open-world driving and shooting game for Android, set in Longridge, Lancashire. Built in Godot 4.5.
+An open-world driving and shooting game for Android, set in Longridge, Lancashire. Built in Godot 4.6.
 
 ![Berry Lane](docs/berry-lane.jpg)
 ![Night](docs/night.jpg)
@@ -8,6 +8,8 @@ An open-world driving and shooting game for Android, set in Longridge, Lancashir
 ![Map](docs/map.jpg)
 
 ## Install
+If `LTA.apk` crashes on your phone, install `dist/LTA-OpenGL.apk` over it: same game and save, different graphics path.
+
 Copy `dist/LTA.apk` to the phone, open it and allow installs from that source. Android 7 or later, 64-bit ARM.
 
 ## What's in it

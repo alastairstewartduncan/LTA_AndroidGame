@@ -47,7 +47,7 @@ func load_world(cb: Callable) -> void:
 				var m := MeshInstance3D.new(); m.mesh = r.get_meta(k); m.material_override = G.mats.town; m.name = k
 				if k == "detail": m.visibility_range_end = 260; m.visibility_range_end_margin = 20
 				if k != "shell": m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				if k == "shell": m.visibility_range_end = 1500
+				if k == "shell": m.visibility_range_end = 1000
 				o.add_child(m)
 		var sh: ConcavePolygonShape3D = r.get_meta("shape"); sh.backface_collision = true
 		if sh.get_faces().size() > 0:

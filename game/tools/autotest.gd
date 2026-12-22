@@ -74,6 +74,17 @@ func _ready() -> void:
 			if is_instance_valid(c):
 				print(i, " ", c.kind, " hp ", int(c.hp), " v ", snappedf(c.linear_velocity.length(), .1), " fin ", c.global_position.is_finite(), " y ", snappedf(c.global_position.y - G.height(c.global_position.x, c.global_position.z), .1))
 				if i % 4 == 1: c.hurt(c.hp - 80, null); await wait(6.0); print("   exploded ", not is_instance_valid(c) or c.dead, " player dead ", P.dead, " ts ", Engine.time_scale); await wait(5.0); print("   back ", not P.dead, " ts ", Engine.time_scale)
+	if only == "soak":
+		var cc = preload("res://scripts/car.gd").make("hothatch"); G.main.add_child(cc); var rr := G.nearest_road(P.global_position); cc.look_at_from_position(rr.pos + Vector3.UP * .5, rr.pos + Vector3.UP * .5 + rr.dir); P.enter_car(cc)
+		for i in 20:
+			if P.car == null or not is_instance_valid(cc) or cc.dead: break
+			P.hp = 100; cc.hp = 1000; G.wanted = 0; await auto(cc, G.nodes[(i * 53) % G.nodes.size()], 14, 16)
+			var M := func(m) -> int: return int(Performance.get_monitor(m))
+			print("SOAK ", i, " objs ", M.call(Performance.OBJECT_COUNT), " res ", M.call(Performance.OBJECT_RESOURCE_COUNT), " nodes ", M.call(Performance.OBJECT_NODE_COUNT), " orph ", M.call(Performance.OBJECT_ORPHAN_NODE_COUNT), " memMB ", M.call(Performance.MEMORY_STATIC) / 1048576, " vidMB ", M.call(Performance.RENDER_VIDEO_MEM_USED) / 1048576, " texMB ", M.call(Performance.RENDER_TEXTURE_MEM_USED) / 1048576, " bufMB ", M.call(Performance.RENDER_BUFFER_MEM_USED) / 1048576, " cars ", get_tree().get_nodes_in_group("cars").size(), " peds ", get_tree().get_nodes_in_group("peds").size(), " wx ", int(G.world.wx), " rain ", G.rain)
+	if only == "churn":
+		for i in 80:
+			var np: Vector3 = G.nodes[(i * 53) % G.nodes.size()]; P.teleport(np); P.hp = 100; await wait(3.0)
+			if i % 8 == 7: print("CHURN ", i, " objs ", int(Performance.get_monitor(Performance.OBJECT_COUNT)), " nodes ", int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), " orph ", int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), " memMB ", int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576), " cars ", get_tree().get_nodes_in_group("cars").size(), " peds ", get_tree().get_nodes_in_group("peds").size())
 	if only == "traffic":
 		P.teleport(Vector3(-296, 0, -159) + Vector3(9, 0, 3)); var hits := {}
 		for i in 45:
