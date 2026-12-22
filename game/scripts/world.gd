@@ -11,7 +11,7 @@ var lamp_lights: Array[OmniLight3D] = []
 var lamp_grid := {}
 var parked: Array = []
 var wat := 0.0
-var rainfx: GPUParticles3D
+var rainfx: CPUParticles3D
 var cloud := 0.4
 var cloud_t := 0.4
 var rain_t := 0.0
@@ -65,9 +65,8 @@ func load_world(cb: Callable) -> void:
 	props(w.props); parked = w.props.park; G.main.set_meta("signs", w.props.signs)
 	cb.call(0.92); await get_tree().process_frame
 	hills()
-	rainfx = GPUParticles3D.new(); rainfx.amount = 2200; rainfx.lifetime = 0.7; rainfx.visibility_aabb = AABB(Vector3(-20, -20, -20), Vector3(40, 40, 40)); rainfx.local_coords = false
-	var pm := ParticleProcessMaterial.new(); pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX; pm.emission_box_extents = Vector3(16, 1, 16); pm.direction = Vector3(.06, -1, .03); pm.spread = 1; pm.initial_velocity_min = 20; pm.initial_velocity_max = 25; pm.gravity = Vector3.ZERO; rainfx.process_material = pm
-	var rm := QuadMesh.new(); rm.size = Vector2(.008, .38); var rmt := StandardMaterial3D.new(); rmt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; rmt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; rmt.albedo_color = Color(.75, .8, .88, .28); rmt.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y; rm.material = rmt; rainfx.draw_pass_1 = rm; rainfx.emitting = false; add_child(rainfx)
+	rainfx = CPUParticles3D.new(); rainfx.emitting = false; rainfx.amount = 900; rainfx.lifetime = .6; rainfx.local_coords = false; rainfx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; rainfx.emission_box_extents = Vector3(11, 1, 11); rainfx.direction = Vector3(.06, -1, .03); rainfx.spread = 1; rainfx.initial_velocity_min = 20; rainfx.initial_velocity_max = 25; rainfx.gravity = Vector3.ZERO; rainfx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rm := QuadMesh.new(); rm.size = Vector2(.008, .38); var rmt := StandardMaterial3D.new(); rmt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; rmt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; rmt.albedo_color = Color(.75, .8, .88, .28); rmt.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y; rm.material = rmt; rainfx.mesh = rm; add_child(rainfx)
 	for i in 7:
 		var l := OmniLight3D.new(); l.light_color = Color(1, .74, .42); l.omni_range = 21; l.omni_attenuation = 1.0; l.light_specular = .6; l.light_energy = 0; l.shadow_enabled = false; add_child(l); lamp_lights.append(l)
 	cb.call(1.0)
@@ -143,7 +142,7 @@ func _process(dt: float) -> void:
 	apply_sky(dt, ins)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
-		rainfx.emitting = G.rain > .08 and not ins; rainfx.amount_ratio = clampf(G.rain, .1, 1.0); rainfx.global_position = cam.global_position + Vector3(0, 9, 0) - cam.global_basis.z * 7
+		rainfx.emitting = G.rain > .08 and not ins; rainfx.global_position = cam.global_position + Vector3(0, 9, 0) - cam.global_basis.z * 7
 		lt -= dt
 		if lt < 0: lt = .35; assign_lamps(cam.global_position - cam.global_basis.z * 12)
 func night() -> float: return 1.0 - smoothstep(-.09, .10, sun_el())

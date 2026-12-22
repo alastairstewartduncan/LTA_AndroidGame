@@ -26,7 +26,7 @@ var siren := false
 var dmgv := 0.0
 var path := PackedVector3Array(); var pi_ := 0; var edge := -1; var to_node := -1
 var stuck := 0.0; var rev := 0.0; var cruise := 9.0; var honk := 0.0; var wait := 0.0
-var smoke: GPUParticles3D
+var smoke := -1
 var aud: AudioStreamPlayer3D
 var tick := randi() % 8
 var ai_blocked := false
@@ -85,16 +85,16 @@ func impact(imp: float, at: Vector3, o: Object) -> void:
 		if mode == "player" and imp > 3.0:
 			G.crime(.28 if o.kind == "police" else .10, global_position)
 			if o.mode == "ai": o.annoyed()
+	if mode == "player": G.crumb("impact %.1f in %s" % [imp, kind])
 	hurt(maxf(imp - 1.8, 0) * 22.0 * (1.0 - .2 * up.armour) * (.3 if mode in ["cop", "ai"] else 1.0), null)
 	if near: Sfx.play3d("crash" if imp > 4 else "thud", at, linear_to_db(clampf(imp / 9.0, .15, 1.0))); if imp > 3: G.main.sparks(at, int(clampf(imp * 2, 4, 18)))
-	if mode == "player" and imp > 3: G.player.shake(minf(imp * .03, .35)); if G.data.set.get("vib", true): Input.vibrate_handheld(int(minf(imp * 8, 90)))
+	if mode == "player" and imp > 3: G.player.shake(minf(imp * .03, .35)); if G.data.set.get("vib", false): G.crumb("vibrate"); Input.vibrate_handheld(int(minf(imp * 8, 90)))
 func annoyed() -> void: honk = 1.0; wait = 1.2; if randf() < .35: flee = true; cruise = 22
 func hurt(d: float, by) -> void:
 	if dead: return
 	hp -= d; dmgv = clampf(1.0 - hp / 1000.0, 0, 1); mesh.set_instance_shader_parameter("dmg", dmgv)
-	if hp < 380 and not smoke:
-		smoke = G.main.make_smoke(); add_child(smoke); smoke.position = Vector3(0, info.hood, -info.L * .36)
-	if hp <= 90 and fire_t < 0: fire_t = 5.0; smoke.process_material = smoke.process_material.duplicate(); smoke.process_material.color = Color(1, .45, .1)
+	if hp < 380 and smoke < 0: G.crumb("car smoking"); smoke = G.main.take_smoke(self)
+	if hp <= 90 and fire_t < 0: fire_t = 5.0; if smoke >= 0: G.main.smokes[smoke].color = Color(1, .45, .1)
 	if hp <= 90 and fire_t > 4.99 and mode == "player": G.toast.emit("She's going up! Get out!", false)
 	if hp <= -200: explode()
 	if by == G.player and mode in ["ai", "cop"]: flee = mode == "ai"

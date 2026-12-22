@@ -50,6 +50,15 @@ const WEAPONS := {
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_game()
+	if FileAccess.file_exists("user://crumb.txt"): last_run = FileAccess.get_file_as_string("user://crumb.txt")
+	crumb("loading")
+var last_run := ""
+var crumbs: Array = []
+func crumb(t: String) -> void: # tiny black box: survives a hard crash, shown on the next start
+	crumbs.append("%.1fs %s" % [Time.get_ticks_msec() / 1000.0, t]); if crumbs.size() > 7: crumbs.pop_front()
+	var f := FileAccess.open("user://crumb.txt", FileAccess.WRITE)
+	if f: f.store_string("\n".join(crumbs)); f.close()
+func crashed_last() -> bool: return last_run != "" and not last_run.ends_with("clean")
 func jload(p: String) -> Variant: return JSON.parse_string(FileAccess.get_file_as_string(p))
 func load_data() -> void:
 	hf = FileAccess.get_file_as_bytes("res://data/height.bin").to_float32_array()

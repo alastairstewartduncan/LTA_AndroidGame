@@ -35,7 +35,11 @@ func _ready() -> void:
 	var sb := func(c: Color, bc := Color(0, 0, 0, 0)) -> StyleBoxFlat: var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(6); s.set_content_margin_all(14); s.border_color = bc; s.border_width_left = 4 if bc.a > 0 else 0; return s
 	th.set_stylebox("panel", "PanelContainer", sb.call(Color(.035, .04, .055, .93))); th.set_stylebox("normal", "Button", sb.call(Color(.10, .115, .15, .95))); th.set_stylebox("hover", "Button", sb.call(Color(.14, .16, .20, .97), GOLD)); th.set_stylebox("pressed", "Button", sb.call(Color(.30, .23, .07, 1), GOLD)); th.set_stylebox("focus", "Button", StyleBoxEmpty.new()); th.set_color("font_color", "Button", Color(.95, .95, .95))
 func loading(p: float) -> void: set_deferred("size", get_viewport_rect().size); load_p = p; queue_redraw()
-func start() -> void: ready_ = true; mm.visible = true; queue_redraw(); if int(G.data.mission) == 0: big("LTA", GOLD, 3.5, "Longridge, Lancashire"); G.toast.emit("Walk to the orange ring and talk to Our Kev", true)
+func start() -> void:
+	ready_ = true; mm.visible = true; queue_redraw()
+	if int(G.data.mission) == 0:
+		big("LTA", GOLD, 3.5, "Longridge, Lancashire"); G.toast.emit("Walk to the orange ring and talk to Our Kev", true)
+	if G.crashed_last(): menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name(), [])
 func on_vehicle(_v: bool) -> void: touches.clear(); fire = false; move = Vector2.ZERO; steer = 0; gas = 0; brake = 0; hand = false; aim = false
 func big(t: String, c: Color, d := 3.0, sub := "") -> void: bigt = {"t": t, "c": c, "d": d, "m": d, "s": sub}
 func objective(t: String) -> void: obj = t
@@ -318,5 +322,5 @@ func show_settings() -> void:
 		{"t": "RESUME", "s": "", "f": func(): toggle_pause()}, {"t": "MAP", "s": "", "f": func(): close_menu(); pause_.queue_free(); pause_ = null; get_tree().paused = false; open_map()},
 		{"t": "GRAPHICS", "s": ["LOW", "MEDIUM", "HIGH", "ULTRA"][int(s.gfx)], "f": func(): cyc.call("gfx", 4)}, {"t": "STEERING", "s": ["STICK", "BUTTONS", "TILT"][int(s.steer)], "f": func(): cyc.call("steer", 3)},
 		{"t": "LOOK SPEED", "s": "%.1f" % s.sens, "f": func(): s.sens = fmod(s.sens + .25 - .5, 2.0) + .5; show_settings()}, {"t": "SOUND", "s": "%d%%" % int(s.vol * 100), "f": func(): s.vol = 0.0 if s.vol >= 1 else s.vol + .25; G.main.apply_gfx(); show_settings()}, {"t": "RADIO VOLUME", "s": "%d%%" % int(s.music * 100), "f": func(): s.music = 0.0 if s.music >= 1 else s.music + .2; show_settings()},
-		{"t": "SKIP TIME", "s": "+3 hours", "f": func(): G.hour = fmod(G.hour + 3, 24); G.world.sky_t = 0}, {"t": "CHANGE WEATHER", "s": "", "f": func(): G.world.wx = -1}, {"t": "ABANDON MISSION", "s": "", "f": func(): G.missions.fail("Couldn't be bothered"); toggle_pause()}, {"t": "START AGAIN", "s": "Wipes your save", "f": func(): wipe()}])
+		{"t": "VIBRATION", "s": "ON" if s.get("vib", false) else "OFF", "f": func(): s.vib = not s.get("vib", false); show_settings()}, {"t": "SKIP TIME", "s": "+3 hours", "f": func(): G.hour = fmod(G.hour + 3, 24); G.world.sky_t = 0}, {"t": "CHANGE WEATHER", "s": "", "f": func(): G.world.wx = -1}, {"t": "ABANDON MISSION", "s": "", "f": func(): G.missions.fail("Couldn't be bothered"); toggle_pause()}, {"t": "START AGAIN", "s": "Wipes your save", "f": func(): wipe()}])
 func wipe() -> void: menu("START AGAIN?", "Every car, every pound, gone.", [{"t": "YES, WIPE IT", "s": "", "f": func(): DirAccess.remove_absolute("user://save.json"); G.data.money = 750; G.data.owned = []; G.data.mission = 0; G.data.weapons = {"fists": 1}; G.save_game(); get_tree().paused = false; get_tree().quit()}], show_settings)
