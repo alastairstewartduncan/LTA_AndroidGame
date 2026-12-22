@@ -3,6 +3,8 @@ extends Node
 const Car := preload("res://scripts/car.gd")
 func wait(s: float) -> void: await get_tree().create_timer(s).timeout
 func _ready() -> void:
+	var bad := []; for k in Sfx.s: if Sfx.s[k].loop_mode != 0 and Sfx.s[k].loop_end >= Sfx.s[k].data.size() / 2: bad.append(k)
+	print("LOOPS PAST END ", bad)
 	var P = G.player; G.data.set.gfx = 0; G.main.apply_gfx(); var a := OS.get_cmdline_user_args(); seed(int(a[-1]) if a.size() else 7); await wait(2.0); var spots := [[-330, -178], [-209, -210], [-240, -122], [0, 60], [-300, -160], [-420, -200]]
 	var kinds: Array = G.FLEET.keys(); var n := 0
 	for round_ in 40:

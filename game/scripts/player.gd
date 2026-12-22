@@ -192,7 +192,7 @@ func nicked() -> void:
 func respawn(p: Vector3, msg: String, fee: int) -> void:
 	await G.hud.fade(1); Engine.time_scale = 1; G.wanted = 0; dead = false; kn = 0; hp = 100; for c in get_tree().get_nodes_in_group("peds") : c.queue_free()
 	for c in get_tree().get_nodes_in_group("cars"): if c.mode == "cop": c.queue_free()
-	var r := G.nearest_road(p, 3); var side: Vector3 = Vector3(-r.dir.z, 0, r.dir.x) * (G.edges[r.e].w / 2 + 1.0); teleport(r.pos + side); body.play("idle"); G.pay(-mini(fee, int(G.data.money)), msg); G.hour = fmod(G.hour + 3, 24); immune = 3; G.save_game(); await get_tree().create_timer(.4).timeout; G.hud.fade(0)
+	var r := G.nearest_road(p, 3); var side: Vector3 = Vector3(-r.dir.z, 0, r.dir.x) * ((G.edges[r.e].w / 2 if r.e >= 0 else 0.0) + 1.0); teleport(r.pos + side); body.play("idle"); G.pay(-mini(fee, int(G.data.money)), msg); G.hour = fmod(G.hour + 3, 24); immune = 3; G.save_game(); await get_tree().create_timer(.4).timeout; G.hud.fade(0)
 func teleport(p: Vector3) -> void: global_position = Vector3(p.x, G.height(p.x, p.z) + .3, p.z); velocity = Vector3.ZERO; fall = 0
 func next_weapon(d := 1) -> void:
 	var k: Array = G.data.weapons.keys(); weapon = k[posmod(k.find(weapon) + d, k.size())]; body.set_weapon(weapon); if car and body.gun: body.gun.visible = false

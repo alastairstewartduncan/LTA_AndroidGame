@@ -110,7 +110,7 @@ func edges_near(p: Vector3, r := 1) -> Dictionary:
 			if egrid.has(q): o.merge(egrid[q])
 	return o
 func nearest_road(p: Vector3, r := 1) -> Dictionary: # {e, d, pos, dir, s}
-	var best := {"d": 1e9, "e": -1}
+	var best := {"d": 1e9, "e": -1, "pos": p, "dir": Vector3.FORWARD, "s": 0.0}
 	for k in edges_near(p, r):
 		var e: Dictionary = edges[k]; var s := 0.0
 		for i in e.p.size() - 1:
