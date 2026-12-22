@@ -61,6 +61,19 @@ func _ready() -> void:
 		for i in 3: var q = load("res://scripts/ped.gd").new(); q.kind = ["f1", "m2", "m1"][i]; G.main.add_child(q); q.dress(i + 4); q.global_position = P.global_position + Basis(Vector3.UP, P.yaw) * Vector3(-2.5 + i * 1.3, 0, -6 - i); q.gy = q.position.y; q.state = "cower" if i == 1 else "shop"
 		G.hud.aim = true; P.aim_t = 9; await wait(.7); G.hud.fire = true; await wait(.13); await shot("f1"); G.hud.fire = false; G.hud.aim = false; await wait(1.0); P.yaw += PI; await wait(.3); P.yaw -= .9; await wait(.2); await shot("f2")
 		G.wanted = 0; G.hour = 21.9; G.world.rain_t = .7; G.rain = .5; G.world.wat = .8; G.world.cloud = 1; G.world.cloud_t = 1; G.world.wx = 900; G.world.sky_t = 0; var c := preload("res://scripts/car.gd").make("supercar", 9); G.main.add_child(c); var r := G.nearest_road(Vector3(-200, 0, -80)); var dd: Vector3 = r.dir; c.look_at_from_position(r.pos + Vector3.UP * .4 + Vector3(dd.z, 0, -dd.x) * 1.6, r.pos + Vector3.UP * .4 + Vector3(dd.z, 0, -dd.x) * 1.6 + dd); await wait(.5); P.enter_car(c); await wait(1.2); await shot("f3")
+	if only == "smash":
+		var Car := preload("res://scripts/car.gd"); var ks: Array = G.FLEET.keys(); G.traffic.t = 0
+		for i in 60:
+			if P.car: P.leave_car(true)
+			P.hp = 100; P.dead = false; G.wanted = 0
+			var c := Car.make(ks[i % ks.size()]); G.main.add_child(c); var e: Dictionary = G.edges[(i * 37) % G.edges.size()]; var sa: Vector3 = e.p[0]; var d: Vector3 = (e.p[1] - e.p[0]); d.y = 0; d = d.normalized().rotated(Vector3.UP, [0.0, .7, 1.57, 2.4][i % 4])
+			c.look_at_from_position(sa + Vector3.UP * .5, sa + Vector3.UP * .5 + d); P.enter_car(c); G.hud.gas = 1
+			if i % 3 == 0:
+				var o := Car.make("saloon"); G.main.add_child(o); o.global_transform = Transform3D(c.global_basis, c.global_position - c.global_basis.z * 14); o.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; o.freeze = i % 2 == 0
+			c.linear_velocity = d * (18 + i % 5 * 9); await wait(1.6)
+			if is_instance_valid(c):
+				print(i, " ", c.kind, " hp ", int(c.hp), " v ", snappedf(c.linear_velocity.length(), .1), " fin ", c.global_position.is_finite(), " y ", snappedf(c.global_position.y - G.height(c.global_position.x, c.global_position.z), .1))
+				if i % 4 == 1: c.hurt(c.hp - 80, null); await wait(6.0); print("   exploded ", not is_instance_valid(c) or c.dead, " player dead ", P.dead, " ts ", Engine.time_scale); await wait(5.0); print("   back ", not P.dead, " ts ", Engine.time_scale)
 	if only == "traffic":
 		P.teleport(Vector3(-296, 0, -159) + Vector3(9, 0, 3)); var hits := {}
 		for i in 45:

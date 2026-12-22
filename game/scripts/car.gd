@@ -26,7 +26,7 @@ var siren := false
 var dmgv := 0.0
 var path := PackedVector3Array(); var pi_ := 0; var edge := -1; var to_node := -1
 var stuck := 0.0; var rev := 0.0; var cruise := 9.0; var honk := 0.0; var wait := 0.0
-var smoke: GPUParticles3D
+var smoke := -1
 var aud: AudioStreamPlayer3D
 var tick := randi() % 8
 var ai_blocked := false
@@ -86,27 +86,21 @@ func impact(imp: float, at: Vector3, o) -> void:
 		if mode == "player" and imp > 3.0:
 			G.crime(.28 if o.kind == "police" else .10, global_position)
 			if o.mode == "ai": o.annoyed()
-	if mode == "player" and imp > 3: G.main.note("%s hit %s at %d mph, damage %d%%" % [kind, o.kind if o is RigidBody3D and o.is_in_group("cars") else "the scenery", int(linear_velocity.length() * 2.24), int(dmgv * 100)])
+	if mode == "player": G.crumb("impact %.1f in %s" % [imp, kind])
 	hurt(maxf(imp - 1.8, 0) * 22.0 * (1.0 - .2 * up.armour) * (.3 if mode in ["cop", "ai"] else 1.0), null)
 	if near: Sfx.play3d("crash" if imp > 4 else "thud", at, linear_to_db(clampf(imp / 9.0, .15, 1.0))); if imp > 3: G.main.sparks(at, int(clampf(imp * 2, 4, 18)))
-	if mode == "player" and imp > 3: G.player.shake(minf(imp * .03, .35)); if G.data.set.get("vib", true): buzz(int(clampf(imp * 8, 20, 90)))
-static var buzzed := 0
-static func buzz(ms: int) -> void: # at most four times a second: a long scrape along a wall used to ask for eight
-	var t := Time.get_ticks_msec(); if t - buzzed > 250: buzzed = t; Input.vibrate_handheld(ms)
+	if mode == "player" and imp > 3: G.player.shake(minf(imp * .03, .35)); if G.data.set.get("vib", false): G.crumb("vibrate"); Input.vibrate_handheld(int(minf(imp * 8, 90)))
 func annoyed() -> void: honk = 1.0; wait = 1.2; if randf() < .35: flee = true; cruise = 22
 func hurt(d: float, by) -> void:
 	if dead: return
 	hp -= d; dmgv = clampf(1.0 - hp / 1000.0, 0, 1); mesh.set_instance_shader_parameter("dmg", dmgv)
-	if hp < 380 and not smoke:
-		smoke = G.main.take_smoke(self); smoke.global_position = to_global(Vector3(0, info.hood, -info.L * .36))
-	if hp <= 90 and fire_t < 0: fire_t = 5.0; if smoke: smoke.process_material = G.main.smoke_fire
+	if hp < 380 and smoke < 0: G.crumb("car smoking"); smoke = G.main.take_smoke(self)
+	if hp <= 90 and fire_t < 0: fire_t = 5.0; if smoke >= 0: G.main.smokes[smoke].color = Color(1, .45, .1)
 	if hp <= 90 and fire_t > 4.99 and mode == "player": G.toast.emit("She's going up! Get out!", false)
 	if hp <= -200: explode()
 	if by == G.player and mode in ["ai", "cop"]: flee = mode == "ai"
-func near_player() -> bool: return G.player and global_position.distance_to(G.player.global_position) < 60
 func explode() -> void:
 	if dead: return
-	if near_player(): G.main.note(kind + " exploded")
 	dead = true; fire_t = -1; hp = -999; G.main.boom(global_position + Vector3.UP); mesh.set_instance_shader_parameter("burnt", 1.0); mesh.set_instance_shader_parameter("dmg", 1.0); mesh.set_instance_shader_parameter("broken", 1.0); recolor(Color(.02, .02, .02), 0.0); mesh.set_instance_shader_parameter("dirt", 1.0)
 	var was := mode; mode = "idle"; freeze = false; apply_impulse(Vector3(randf_range(-1, 1), 5.5, randf_range(-1, 1)) * mass, Vector3(randf_range(-.6, .6), 0, randf_range(-1, 1))); clear_driver()
 	if garage_id >= 0: G.toast.emit("Insured. It'll be back in the garage.", false)
@@ -114,10 +108,8 @@ func explode() -> void:
 	G.main.blast(global_position, 8.5, 160, self)
 	if was in ["ai", "cop"]: G.crime(.9, global_position)
 	get_tree().create_timer(22).timeout.connect(func(): if is_instance_valid(self) and G.player.car != self: queue_free())
-func drop_smoke() -> void: if smoke: G.main.free_smoke(smoke); smoke = null
-func _exit_tree() -> void: drop_smoke()
 func _physics_process(dt: float) -> void:
-	tick += 1; if smoke: smoke.global_position = to_global(Vector3(0, info.hood, -info.L * .36))
+	tick += 1
 	if fire_t >= 0: fire_t -= dt; if fire_t < 0: explode()
 	if freeze: return
 	if global_position.y < -60 and global_position.y > -250: queue_free(); return
