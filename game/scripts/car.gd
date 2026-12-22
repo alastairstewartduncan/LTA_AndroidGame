@@ -53,7 +53,7 @@ func _ready() -> void:
 	add.call(Vector3(info.W * .74, info.H - hb + .1, info.L * (.42 if not kind in ["bus", "van"] else .85)), Vector3(0, (info.H + hb) / 2 - .05, info.L * .06), .1)
 	mesh.mesh = G.meshes[kind]; add_child(mesh)
 	for s in mesh.mesh.get_surface_count(): mesh.set_surface_override_material(s, G.mats[["paint", "trim", "glass"][s]])
-	mesh.visibility_range_end = 330
+	mesh.visibility_range_end = 330; load("res://scripts/person.gd").blob(self, Vector2(info.W * 1.42, info.L * 1.2), .92)
 	set_wheels(up.wheel if up.wheel != "" else info.wheel)
 	recolor(G.PAINTS[paint_i % 16] if not kind in ["police", "taxi", "bus", "van"] else {"police": Color(.86, .87, .88), "taxi": Color(.82, .82, .84), "bus": Color(.74, .74, .70), "van": Color(.82, .83, .84)}[kind])
 	contact_monitor = true; max_contacts_reported = 4
@@ -117,6 +117,7 @@ func _physics_process(dt: float) -> void:
 	match mode:
 		"ai": drive_ai(dt)
 		"cop": drive_cop(dt)
+		"rival": drive_rival(dt)
 		"idle": thr = 0; brk = .35; steer = 0; hand = true
 	if sleeping and mode == "idle": return
 	var sp := absf(fv); var smax := lerpf(.62, .10, clampf(sp / 42.0, 0, 1) ** .55); steer_a = move_toward(steer_a, steer * smax, dt * lerpf(3.4, 1.5, clampf(sp / 30, 0, 1)))
@@ -280,6 +281,29 @@ func crossing() -> bool:
 func path_left() -> float:
 	var l := 0.0; for i in range(pi_, path.size() - 1): l += path[i].distance_to(path[i + 1])
 	return l - (global_position.distance_to(path[pi_]) if pi_ < path.size() else 0.0)
+func corner_limit(top: float) -> float: # fastest speed that still leaves room to brake for every corner ahead
+	var i := pi_; var out := top; var n := path.size(); if n < 2: return top
+	var l := global_position.distance_to(path[mini(i + 1, n - 1)]); var f := -global_basis.z; f.y = 0; i += 1
+	while i < n - 1 and l < 12 + fv * fv / 11.0:
+		var a := path[i] - path[i - 1]; a.y = 0; var k := i; var m := 0.0
+		while k < n - 1 and m < 9: m += path[k].distance_to(path[k + 1]); k += 1
+		var b := path[k] - path[i]; b.y = 0
+		if a.length_squared() > .01 and b.length_squared() > .01:
+			var th := absf(a.signed_angle_to(b, Vector3.UP)); if th > .12: var vc := sqrt(7.5 * 2.8 / maxf(1.0 / cos(minf(th, 2.6) / 2) - 1.0, .004)); out = minf(out, sqrt(vc * vc + 2 * 5.5 * maxf(l - 3, 0)))
+		l += path[i].distance_to(path[i + 1]); i += 1
+	return out
+var gap_ := 99.0
+func drive_rival(dt: float) -> void:
+	if path.size() < 2: return
+	var err := follow(dt, 4.5 + absf(fv) * .36); if tick % 5 == 0: gap_ = ahead(24)
+	var pd: float = global_position.distance_to(G.player.global_position); var rk: int = G.life.rank() if tick % 30 == 0 else get_meta("rk", 2); set_meta("rk", rk)
+	var want := corner_limit(cruise * (1.18 if rk == 1 and pd > 45 else (.82 if rk == 4 and pd > 60 else 1.0)))
+	if gap_ < 3 + absf(fv) * .5: want = minf(want, maxf(absf(fv) - 4, 4))
+	if absf(err) > .8: want = minf(want, 4.5)
+	steer = clampf(err * 2.2, -1, 1); thr = clampf((want - fv) * .4, 0, 1) * (1.0 if absf(err) < .6 or fv < 5 else .3); brk = clampf((fv - want - .5) * .35, 0, 1); hand = false; stuck = stuck + dt if absf(fv) < .9 else 0.0
+	if stuck > 1.1 or rev > 0:
+		if rev <= 0: rev = 1.9; stuck = 0
+		rev -= dt; thr = -1.0; brk = 0; steer = -signf(err) if absf(err) > .25 else 0.0
 var repath := 0.0
 func drive_cop(dt: float) -> void:
 	siren = G.wanted >= 1; var tp: Vector3 = G.player.global_position; var d := global_position.distance_to(tp); var tv: Vector3 = G.player.car.linear_velocity if G.player.car else Vector3.ZERO
@@ -294,7 +318,7 @@ func drive_cop(dt: float) -> void:
 		if path.size() > 1: err = follow(dt, 7 + absf(fv) * .5)
 		var i := pi_; var l := 0.0; var bend := 0.0
 		while i < path.size() - 1 and l < 10 + fv * 1.1: var q := (path[i + 1] - path[i]); l += q.length(); bend = maxf(bend, 1.0 - (-global_basis.z).dot(q.normalized())); i += 1
-		want = lerpf(32, 8.5, clampf(bend * 1.8, 0, 1))
+		want = minf(lerpf(32, 8.5, clampf(bend * 1.8, 0, 1)), corner_limit(32))
 	else:
 		var lo := global_basis.inverse() * (tp + tv * .4 - global_position); err = atan2(-lo.x, -lo.z); want = 8 + tv.length() * 1.25 if G.player.car else (0.0 if d < 13 else 9.0)
 	steer = clampf(err * 1.9, -1, 1); thr = clampf((want - fv) * .4, 0, 1); brk = clampf((fv - want - 1) * .3, 0, 1); hand = absf(err) > 1.1 and fv > 9

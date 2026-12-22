@@ -683,3 +683,15 @@ def fill(g,col):
         c.set_fill_rule(1);c.set_source_rgb(*col);c.fill()
 c.set_source_rgb(.23,.27,.22);c.paint();fill(GU['lawn'],(.28,.33,.27));fill(unary_union(Z['res']),(.27,.28,.30));fill(GU['concrete'],(.31,.31,.34));fill(GU['wood'],(.17,.25,.17));fill(water,(.22,.36,.48));fill(bset.buffer(-1),(.40,.41,.44));fill(road.buffer(1.6),(.10,.11,.12));fill(road,(.80,.81,.83))
 fill(unary_union([l.buffer(e['w']/2) for e,l in zip(E,lines) if e['c']=='A']),(.95,.82,.45));sf.write_to_png(OUT+'map.png')
+# ---------------- ground cover mask for grass tufts and clutter (1 px = 1 m, 2800 m square)
+gm=np.zeros((2800,2800),np.uint8);tf=lambda q:((np.array(q)+1400)).astype(np.int32)
+def fp(g,v):
+    for p in getattr(g,'geoms',[g]):
+        if p.geom_type=='Polygon':
+            cv2.fillPoly(gm,[tf(p.exterior.coords)],v)
+gm[:]=2;fp(GU['lawn'],1);fp(GU['concrete'],0);fp(GU['wood'],2);fp(water.buffer(2),0);fp(carpk,0);fp(corr.buffer(.4),0) if False else None
+cm=np.zeros_like(gm)
+for e,l in zip(E,lines):cv2.polylines(cm,[tf(l.coords)],False,255,int(round(e['w']+(5 if e['urb'] and e['c']!='V' else 1))))
+gm[cm>0]=0
+for p in getattr(bset,'geoms',[bset]):cv2.fillPoly(gm,[tf(p.exterior.coords)],0)
+cv2.imwrite(OUT+'ground.png',gm);print('ground mask',[(gm==i).mean().round(3) for i in range(3)])

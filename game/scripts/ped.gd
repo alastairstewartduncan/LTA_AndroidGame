@@ -15,6 +15,7 @@ var tag := ""
 var by_car := true
 var wpn := ""
 var gy := 0.0
+var bump := 0.0
 func _ready() -> void:
 	super(); add_to_group("peds"); var c := CollisionShape3D.new(); var s := CapsuleShape3D.new(); s.radius = .3; s.height = 1.75; c.shape = s; c.position.y = .88; body.collision_layer = 4; body.collision_mask = 0; body.sync_to_physics = false; body.add_child(c); add_child(body); body.set_meta("ped", self); ws = randf_range(1.15, 1.6)
 func put(e: int, d: int, s: float, sd: float) -> void:
@@ -29,13 +30,13 @@ func knock(v: Vector3, dmg: float, mine: bool) -> void:
 	if state == "down": return
 	vel = v * .75 + Vector3.UP * clampf(v.length() * .28, 1, 5); hurt(dmg, mine, true)
 	Sfx.play3d("thud", global_position, 0)
-	if hp > 0: state = "down"; play("down"); st_t = 3.0
+	if hp > 0: state = "down"; ragdoll(vel, 2.5); st_t = 3.4
 func hurt(d: float, mine: bool, car := false) -> void:
 	if state == "down" and hp <= 0: return
 	hp -= d; G.main.puff(global_position + Vector3.UP * 1.2, Color(.35, .02, .02))
 	if mine: G.crime(.45 if kind == "cop" else .22, global_position)
 	if hp <= 0:
-		state = "down"; play("down"); st_t = 18.0; body.collision_layer = 0; set_weapon("")
+		state = "down"; ragdoll(vel if car else (global_position - G.player.global_position).normalized() * 2.6 + Vector3.UP * .6, 1.2); st_t = 18.0; body.collision_layer = 0; set_weapon("")
 		if mine:
 			G.data.stats.kills += 1; if kind == "cop": G.crime(.7, global_position)
 			else: G.crime(.35, global_position)
@@ -46,12 +47,12 @@ func hurt(d: float, mine: bool, car := false) -> void:
 		elif randf() < .22 and not car: hostile = true; state = "fight"
 		else: scare(global_position - G.player.global_position)
 func scare(dv: Vector3) -> void:
-	if state in ["down", "cop", "fight", "shop"]: return
+	if state in ["down", "cop", "fight", "shop", "robbed"]: return
 	dv.y = 0; state = "flee" if randf() < .8 else "cower"; st_t = randf_range(5, 11); vel = dv.normalized() * randf_range(3.4, 4.4)
 	if randf() < .4: Sfx.play3d("scream" if kind[0] == "f" else "shout", global_position, -3)
 func _process(dt: float) -> void:
 	tick += 1; var d := global_position.distance_to(G.player.global_position); rate = 0.0 if d < 25 else (.05 if d < 60 else .12)
-	st_t -= dt
+	st_t -= dt; bump -= dt; super(dt) # the pose engine lives in person.gd
 	match state:
 		"walk":
 			anim = "walk" if ws < 1.42 else "walk2"; speed = ws; var t := pts[pi_] - position; t.y = 0
@@ -60,23 +61,23 @@ func _process(dt: float) -> void:
 				if pi_ >= pts.size(): turn()
 			else:
 				var v := t.normalized(); var av := Vector3.ZERO
+				if d < .75 and G.player.car == null and bump < 0: bump = 6.0; G.hud.sub(["Watch where you're going!", "Ey, steady on.", "D'you mind?", "Alreet, cock?", "Mind me shopping!"][randi() % 5])
 				if d < 1.1 and G.player.car == null: av = (position - G.player.global_position).normalized() * .8
 				move(v * ws + av, dt)
 			if tick % 90 == 0 and randf() < .06: state = "idle"; st_t = randf_range(2, 7)
 			if tick % 12 == 0: danger()
-		"idle": anim = "idle"; speed = 0; if st_t < 0: state = "walk"
+		"idle": anim = "phone" if hash(get_instance_id()) % 2 == 0 else "idle"; speed = 0; if st_t < 0: state = "walk"
 		"shop": anim = "idle"
+		"robbed": anim = "handsup"
 		"flee":
 			anim = "run" if vel.length() > 3.5 else "jog"; speed = vel.length(); move(vel, dt)
 			if tick % 20 == 0 and hits_wall(): vel = vel.rotated(Vector3.UP, randf_range(.7, 2.2) * (1 if randf() < .5 else -1))
 			if st_t < 0: rejoin()
 		"cower": anim = "cower"; if st_t < 0: rejoin()
 		"down":
-			if vel.length() > .3 or position.y > floor_y() + .05:
-				vel.y -= 14 * dt; position += vel * dt; var f := floor_y(); if position.y < f: position.y = f; vel.y *= -.25; vel *= .72
 			if st_t < 0:
 				if hp <= 0: queue_free()
-				else: position.y = floor_y(); state = "walk"; scare(global_position - G.player.global_position)
+				else: unrag(); gy = position.y; state = "walk"; scare(global_position - G.player.global_position)
 		"fight": combat(dt, d)
 		"cop":
 			if G.wanted < 1 and not hostile: state = "walk"; set_weapon(""); rejoin()

@@ -18,16 +18,24 @@ func _ready() -> void:
 	G.garage = preload("res://scripts/garage.gd").new(); add_child(G.garage)
 	G.missions = preload("res://scripts/missions.gd").new()
 	G.player = preload("res://scripts/player.gd").new(); add_child(G.player); var a = G.garage.door_pos() if G.data.mission > 0 else Vector3(-330, 0, -178); G.player.teleport(a); G.player.yaw = -2.1
-	add_child(G.missions); G.traffic = preload("res://scripts/traffic.gd").new(); add_child(G.traffic); apply_gfx()
+	add_child(G.missions); G.traffic = preload("res://scripts/traffic.gd").new(); add_child(G.traffic); G.life = preload("res://scripts/life.gd").new(); add_child(G.life); apply_gfx()
 	started = true; G.hud.start(); G.crumb("playing")
 	if "--test" in OS.get_cmdline_user_args(): add_child(load("res://tools/autotest.gd").new())
 func apply_gfx() -> void:
-	var g := int(G.data.set.gfx); var vp := get_viewport(); vp.scaling_3d_scale = [.6, .75, .9, 1.0][g]; vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR; vp.msaa_3d = Viewport.MSAA_DISABLED if g == 0 else Viewport.MSAA_2X if g < 3 else Viewport.MSAA_4X
+	sc3 = 0; var g := int(G.data.set.gfx); var vp := get_viewport(); vp.scaling_3d_scale = [.6, .75, .9, 1.0][g]; vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR; vp.msaa_3d = Viewport.MSAA_DISABLED if g == 0 else Viewport.MSAA_2X if g < 3 else Viewport.MSAA_4X
 	G.world.sun.shadow_enabled = g > 0; G.world.sun.directional_shadow_max_distance = [40, 70, 110, 150][g]; G.world.env.glow_enabled = g > 0; RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][g], true)
 	if G.traffic: G.traffic.max_cars = [8, 11, 14, 18][g]; G.traffic.max_peds = [10, 15, 22, 30][g]
 	Engine.max_fps = 60; AudioServer.set_bus_volume_db(0, linear_to_db(maxf(G.data.set.vol, .001)))
+var ft := 0.0; var fc := 0; var sc3 := 0.0
+func auto_res(dt: float) -> void: # hold a smooth frame rate by nudging the 3D resolution
+	ft += dt; fc += 1
+	if ft < 1.5: return
+	var fps := fc / ft; ft = 0; fc = 0; var top: float = [.6, .75, .9, 1.0][int(G.data.set.gfx)]
+	if sc3 <= 0: sc3 = top
+	sc3 = clampf(sc3 - .06 if fps < 42 else (sc3 + .03 if fps > 56 else sc3), .45, top); get_viewport().scaling_3d_scale = sc3
 func _process(dt: float) -> void:
 	if not started: return
+	if OS.has_feature("mobile"): auto_res(dt)
 	if Engine.get_process_frames() % 15 == 0: var r := G.nearest_road(G.player.global_position, 0); offroad = r.d > (G.edges[r.e].w / 2 + 3 if r.e >= 0 else 0.0)
 	smoke_tick(); flash.light_energy = move_toward(flash.light_energy, 0, dt * 60)
 	for t in tr: if t.visible: t.set_meta("t", t.get_meta("t") - dt); if t.get_meta("t") < 0: t.visible = false
@@ -47,6 +55,7 @@ func take_smoke(c: Node3D) -> int:
 	for i in smokes.size():
 		if not is_instance_valid(smoke_car[i]): smoke_car[i] = c; smokes[i].color = Color(.12, .12, .12, .6); smokes[i].emitting = true; return i
 	return -1
+func take_smoke_at(_n: Node3D) -> void: pass
 func drop_smoke(c: Node3D) -> void:
 	for i in smokes.size(): if is_instance_valid(smoke_car[i]) and smoke_car[i] == c: smoke_car[i] = null; smokes[i].emitting = false
 func smoke_tick() -> void:

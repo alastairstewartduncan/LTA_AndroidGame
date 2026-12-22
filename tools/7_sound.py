@@ -65,6 +65,7 @@ def song(k):
                 if q.rand()<.5:note(t0+h*4*bt/st,c[q.randint(len(c))]+12*(1+q.randint(2)),bt*.55,.085,[0,2,0,2][k])
     o[:SR*3]+=o[n:n+SR*3];o=o[:n];return np.tanh(o*1.25)*.8
 for k in(1,2,3):L[f'song{k}']=song(k)
+t=T(2.);ph=(t*13)%1;L['heli']=np.tanh((np.exp(-ph*9)*np.sin(pi2*62*t)*1.5+loop(nz(2.12,120,900,0,.8))[:len(t)]*(.35+.65*np.exp(-ph*5))+.10*np.sin(pi2*640*t)))*.7   # 13 blade slaps a second over turbine wash
 idx={}
 for d,lp in((S,0),(L,1)):
     for n,y in d.items():

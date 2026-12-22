@@ -88,6 +88,7 @@ func begin(c: Dictionary) -> void:
 	act = c; step = -1; starts.visible = false; G.hud.big(c.n, Color(1, .82, .3), 2.4)
 	if c.has("give"): G.data.weapons[c.give[0]] = int(G.data.weapons.get(c.give[0], 0)) + c.give[1]; G.player.weapon = c.give[0]; G.player.body.set_weapon(c.give[0])
 	next()
+func start_side(a: Dictionary) -> void: act = a; step = -1; starts.visible = false; G.hud.big(a.n, Color(1, .82, .3), 1.8); next()
 func pies() -> void:
 	var pts := []
 	for i in 4: pts.append(G.nodes[randi() % G.nodes.size()])
@@ -112,7 +113,7 @@ func next() -> void:
 		"race": left = ob.time; ob.i = 0; set_t(road_at(ob.pts[0]))
 		"destroy":
 			var r := G.nearest_road(ob.at, 2); tcar = G.traffic.put_car(ob.k, [r.e, clampf(r.s, 3, G.edges[r.e].l - 5), r.pos], 1); tcar.mission_tag = "boss"; tcar.set_mode("ai"); tcar.set_driver("m3", 4); tcar.recolor(Color(.01, .01, .012), .3); tcar.hp = 2600; tcar.flee = true; tcar.cruise = 17; has_tgt = true
-	G.hud.objective(ob.txt)
+	G.hud.objective(ob.txt); G.life.on_step(ob)
 func on_enter(c: RigidBody3D) -> void:
 	if not act.is_empty() and ob.get("t") == "steal" and c == tcar: if ob.get("legal"): G.wanted = 0
 	if not act.is_empty() and ob.get("t") == "steal" and c == tcar: next()
@@ -141,11 +142,14 @@ func _process(dt: float) -> void:
 	if not act.is_empty() and ob.has("t"):
 		var p: Vector3 = G.player.global_position; var d := Vector2(p.x - tgt.x, p.z - tgt.z).length()
 		match ob.t:
-			"goto": if d < 9 and (not ob.has("car") or G.player.car): next()
+			"goto": if d < 9 and (not ob.has("car") or G.player.car) and (not ob.get("slow") or G.player.velocity.length() < 3): next()
 			"race":
-				left -= dt; if d < (11 if G.player.car else 4):
+				left -= dt; if d < (11 if G.player.car else 4) and (not ob.get("slow") or G.player.velocity.length() < 3):
 					ob.i += 1; Sfx.ui("cash"); if ob.get("drop"): G.toast.emit(["Ta, love!", "Still warm! Smashing.", "Ooh, steak and kidney.", "You've saved us tea."][ob.i % 4], false)
-					if ob.i >= ob.pts.size(): next()
+					if ob.i >= ob.pts.size():
+						if ob.get("rivals"): act.pay = G.life.finish_race()
+						elif ob.get("fare"): var tip := int(clampf(left, 0, 60)); act.pay += tip; G.hud.sub("Ta, love. Keep the change.")
+						next()
 					else: set_t(road_at(ob.pts[ob.i]))
 				if left <= 0 and ob.get("t") == "race" and not act.is_empty() and left > -900: fail("Out of time")
 			"lose": if G.wanted <= 0: next()

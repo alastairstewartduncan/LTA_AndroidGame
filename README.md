@@ -3,6 +3,9 @@
 An open-world driving and shooting game for Android, set in Longridge, Lancashire. Built in Godot 4.6.
 
 ![Berry Lane](docs/berry-lane.jpg)
+![Hold-up](docs/hold-up.jpg)
+![Police helicopter](docs/helicopter.jpg)
+![Grass](docs/grass.jpg)
 ![Night](docs/night.jpg)
 ![The Tunnel](docs/tunnel.jpg)
 ![Map](docs/map.jpg)
@@ -17,6 +20,11 @@ Copy `dist/LTA.apk` to the phone, open it and allow installs from that source. A
 - 16 drivable vehicles, traffic that keeps left, police with five wanted levels
 - The Tunnel: a 48-bay garage with resprays, wheels, upgrades and a showroom. Doors at Station Yard and Shay Lane
 - 8 story missions, pie deliveries for Andertons, gun shop, respray, clothes and food
+- Two playable characters, Danny and Shaz, swapped from the phone
+- Phone jobs: taxi fares, street races against three rivals, a car export list, a mechanic who brings your cars, and local gossip that reacts to you
+- Shop hold-ups, police roadblocks at three stars and a helicopter at four, which can be shot down
+- Ragdolls, climbing over walls, bailing out of moving cars, a slow-motion weapon wheel, and bins and cones you can send flying
+- Rooms behind the windows, wind-blown grass, and 3D resolution that adjusts itself to hold the frame rate
 - Day and night, rain, three radio stations, sat-nav routing, autosave
 
 ## Layout
@@ -30,7 +38,7 @@ Copy `dist/LTA.apk` to the phone, open it and allow installs from that source. A
 
 The Python tools read map captures, the MakeHuman base mesh and CMU motion files from a scratch folder that is not in this repo (`/home/claude/dl` in the scripts). The baked results are all in `game/data`, so the game builds without them.
 
-Playtest: `godot --path game -- --test all` (or `walk`, `fight`, `garage`, `night`, `traffic`, `story`, `touch`, `map`).
+Playtest: `godot --path game -- --test all` (or `new`, `race`, `walk`, `fight`, `garage`, `night`, `traffic`, `story`, `touch`, `map`).
 
 ## Credits
 - Street layout © OpenStreetMap contributors, ODbL

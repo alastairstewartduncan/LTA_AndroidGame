@@ -17,6 +17,7 @@ var hud: Control
 var traffic: Node
 var missions: Node
 var garage: Node3D
+var life: Node3D
 var cars: Dictionary = {}
 var people: Dictionary = {}
 var clips := {}
@@ -29,7 +30,7 @@ var last_seen := Vector3.ZERO
 var seen_t := 0.0
 var shots := 0
 var data := {
-	"money": 750, "hp": 100.0, "armor": 0.0, "weapons": {"fists": 1}, "mission": 0, "owned": [], "stats": {"stolen": 0, "km": 0.0, "kills": 0, "nicked": 0, "floored": 0}, "best": {},
+	"money": 750, "hp": 100.0, "armor": 0.0, "weapons": {"fists": 1}, "mission": 0, "owned": [], "stats": {"stolen": 0, "km": 0.0, "kills": 0, "nicked": 0, "floored": 0}, "best": {}, "who": 0, "outfit": 0, "pos2": [-512.0, -262.0], "export": [],
 	"set": {"steer": 0, "gfx": 1, "sens": 1.0, "vol": 1.0, "music": 0.6, "invert": false, "hour": 10.5}
 }
 const FLEET := {
@@ -40,6 +41,7 @@ const FLEET := {
 	"pickup": ["Alston Hauler", 18500, 140, 2020, 1.0], "police": ["Constabulary Interceptor", 60000, 235, 1650, 1.28], "taxi": ["Longridge Cabs Saloon", 5200, 118, 1500, 1.02], "bus": ["The Number 1 Bus", 32000, 190, 7800, .92]
 }
 const PAINTS := [Color(.55,.03,.03), Color(.02,.05,.20), Color(.03,.03,.035), Color(.80,.80,.80), Color(.35,.37,.40), Color(.02,.16,.08), Color(.75,.35,.02), Color(.05,.25,.42), Color(.85,.70,.08), Color(.22,.02,.12), Color(.62,.60,.52), Color(.10,.10,.12), Color(.18,.45,.50), Color(.75,.05,.30), Color(.30,.55,.08), Color(.25,.13,.45)]
+const WHO := [["DANNY", "m1"], ["SHAZ", "f1"]]
 const WEAPONS := {
 	"fists": {"n": "Fists", "dmg": 22.0, "rate": .55, "rng": 1.7, "mag": 0, "spread": 0.0, "pel": 1, "price": 0},
 	"pistol": {"n": "Pistol", "dmg": 26.0, "rate": .24, "rng": 90.0, "mag": 12, "spread": .012, "pel": 1, "price": 400, "ammo": 60},
@@ -181,6 +183,7 @@ func edge_between(a: int, b: int) -> Dictionary:
 		var e: Dictionary = edges[k]
 		if (e.a == b or e.b == b) and e.l < bl: bl = e.l; r = e
 	return r
+func edges_name(p: Vector3) -> String: var r := nearest_road(p, 0); return str(edges[r.e].n) if r.e >= 0 else "the tops"
 func save_game() -> void:
 	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(data))

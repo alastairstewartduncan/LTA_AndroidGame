@@ -37,11 +37,18 @@ func _ready() -> void:
 		var o := j if pa < 0 else j - Vector3(p.joints[pa][0], p.joints[pa][1], p.joints[pa][2]); sk.set_bone_rest(i, Transform3D(Basis(), o)); sk.set_bone_pose_position(i, o); skin.add_bind(i, Transform3D(Basis(), -j)); cur.append(Quaternion.IDENTITY)
 	hip0 = p.joints[0][1]; var jp := func(i: int) -> Vector3: return Vector3(p.joints[i][0], p.joints[i][1], p.joints[i][2])
 	cl = Quaternion((jp.call(HL) - jp.call(FL)).normalized(), (jp.call(FL) - jp.call(AL)).normalized()); cr = Quaternion((jp.call(HR) - jp.call(FR)).normalized(), (jp.call(FR) - jp.call(AR)).normalized())
-	mi.mesh = G.meshes["p_" + kind]; mi.skin = skin; mi.material_override = G.mats.person; sk.add_child(mi); mi.skeleton = NodePath(".."); mi.custom_aabb = AABB(Vector3(-1.2, -1, -1.2), Vector3(2.4, 3.4, 2.4)); mi.visibility_range_end = 170
+	mi.mesh = G.meshes["p_" + kind]; mi.skin = skin; mi.material_override = G.mats.person; sk.add_child(mi); mi.skeleton = NodePath(".."); mi.custom_aabb = AABB(Vector3(-1.2, -1, -1.2), Vector3(2.4, 3.4, 2.4)); mi.visibility_range_end = 170; mi.set_instance_shader_parameter("face", 1.0 if kind == "f1" else 0.0); blob(self, Vector2(.95, .95), .5)
 	acc = randf() * .1
+static var bm: StandardMaterial3D
+static func blob(par: Node3D, sz: Vector2, a: float) -> void: # soft contact shadow
+	if bm == null:
+		bm = StandardMaterial3D.new(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; bm.render_priority = -1; bm.albedo_color = Color(0, 0, 0, .8); var im := Image.create(64, 64, true, Image.FORMAT_RGBA8)
+		for y in 64: for x in 64: var d := Vector2((x - 31.5) / 31.5, (y - 31.5) / 31.5); var e := maxf(absf(d.x), absf(d.y)) * .45 + d.length() * .55; im.set_pixel(x, y, Color(0, 0, 0, pow(clampf(1.0 - e, 0, 1), .75) * .95))
+		im.generate_mipmaps(); bm.albedo_texture = ImageTexture.create_from_image(im)
+	var q := QuadMesh.new(); q.size = sz; q.orientation = PlaneMesh.FACE_Y; q.material = bm; var m := MeshInstance3D.new(); m.mesh = q; m.position.y = .045; m.transparency = 1.0 - a; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; m.visibility_range_end = 75; m.name = "blob"; par.add_child(m)
 func dress(i: int, cop := false) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = hash(i * 7 + 13); var s := func(n: String, v: Variant): mi.set_instance_shader_parameter(n, v)
-	s.call("skin", SKINS[r.randi() % 2 if kind != "m3" else 3]); s.call("hair", HAIRS[r.randi() % 6 if kind != "m2" else 3]); s.call("shirt", TOPS[r.randi() % 10]); s.call("trou", LEGS[r.randi() % 5]); s.call("shoe", [Color(.05,.05,.05), Color(.6,.6,.6), Color(.16,.09,.05)][r.randi() % 3]); s.call("style", float([0, 0, 1, 3, 0][r.randi() % 5]))
+	s.call("skin", SKINS[r.randi() % 2 if kind != "m3" else 3]); s.call("hair", HAIRS[r.randi() % 6 if kind != "m2" else 3]); s.call("shirt", TOPS[r.randi() % 10].lerp(Color(.8, .8, .8), .13)); s.call("trou", LEGS[r.randi() % 5].lerp(Color(.7, .75, .85), .10)); s.call("shoe", [Color(.05,.05,.05), Color(.6,.6,.6), Color(.16,.09,.05)][r.randi() % 3]); s.call("style", float([0, 0, 1, 3, 0][r.randi() % 5]))
 	if cop or kind == "cop": s.call("style", 2.0); s.call("trou", Color(.02,.022,.035)); s.call("shoe", Color(.02,.02,.02))
 func set_weapon(w: String) -> void:
 	hold = w
@@ -66,6 +73,7 @@ func q(x: float, y := 0.0, z := 0.0) -> Quaternion: return Quaternion.from_euler
 func play(a: String) -> void: anim = a; pt = 0.0
 func muzzle() -> Vector3: return gun.global_transform * Vector3(0, .05, -.35) if gun else sk.global_transform * Vector3(.2, 1.4, -.5)
 func _process(dt: float) -> void:
+	if rag: rag.step(dt); return
 	acc += dt
 	if acc < rate: return
 	var d := minf(acc, .1); acc = 0.0; tt += d; pt += d; recoil = move_toward(recoil, 0, d * 6)
@@ -93,6 +101,10 @@ func _process(dt: float) -> void:
 				if s > 0: tg[AR] = q(1.1 + .45 * k, .1, -.5 * (1 - k)); tg[FR] = q(1.7 * (1 - k))
 				else: tg[AL] = q(1.1 + .45 * k, -.1, .5 * (1 - k)); tg[FL] = q(1.7 * (1 - k))
 				tg[TL] = q(.3); tg[SL] = q(-.4); tg[TR] = q(-.25); tg[SR] = q(-.2)
+			"climb": var k := clampf(pt * 2.4, 0, 1); tg[AL] = q(lerpf(2.7, .3, k), 0, .5); tg[AR] = q(lerpf(2.7, .3, k), 0, -.5); tg[FL] = q(.4); tg[FR] = q(.4); tg[TL] = q(1.5 * sin(k * PI)); tg[SL] = q(-1.7 * sin(k * PI)); tg[TR] = q(.5 * k); tg[SR] = q(-.9 * k); tg[SPINE] = q(-.3)
+			"enter": tg[AR] = q(1.2, 0, -.4); tg[FR] = q(.5); tg[SPINE] = q(-.35); tg[TL] = q(.7); tg[SL] = q(-.7); ty = -.10
+			"phone": tg[AR] = q(.75, -.25, -.45); tg[FR] = q(1.35, -.35, 0); tg[HEAD] = q(-.38)
+			"handsup": tg[AL] = q(2.45, 0, .15); tg[AR] = q(2.45, 0, -.15); tg[FL] = q(.45); tg[FR] = q(.45); tg[SPINE] = q(.06)
 			"jump": tg[TL] = q(.8); tg[SL] = q(-1.1); tg[TR] = q(.1); tg[SR] = q(-.6); tg[AL] = q(.4, 0, .1); tg[AR] = q(.4, 0, -.1)
 		tg[FL] = tg[FL] * cl; tg[FR] = tg[FR] * cr
 	if hold != "" and hold != "fists" and a != "drive" and a != "down" and a != "jump":
@@ -106,3 +118,11 @@ func _process(dt: float) -> void:
 	for b in BN: cur[b] = cur[b].slerp(tg[b], k2); sk.set_bone_pose_rotation(b, cur[b])
 	hy = lerpf(hy, ty, k2); sk.set_bone_pose_position(0, Vector3(0, hip0 + hy, 0))
 var aiming := 0.0
+var rag: RefCounted
+var rag_owner: Node3D     # the node a ragdoll carries along (the player body moves its parent)
+func rag_node() -> Node3D: return rag_owner if rag_owner else self
+func ragdoll(v: Vector3, spin := 1.0) -> void:
+	if rag == null: rag = preload("res://scripts/ragdoll.gd").new(); rag.start(self, v, spin)
+func unrag() -> void: # stand up again: poses blend back from wherever the body fell
+	if rag == null: return
+	var n := rag_node(); n.global_position.y = rag.fl; rag = null; bl = 5.0; get_tree().create_timer(.9).timeout.connect(func(): if bl == 5.0: bl = 12.0)

@@ -28,7 +28,7 @@ func setup_env() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_white = 6.0
 	env.glow_enabled = true; env.glow_intensity = 0.5; env.glow_bloom = 0.04; env.glow_hdr_threshold = 1.1; env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_EXPONENTIAL; env.fog_sky_affect = 0.0; env.fog_aerial_perspective = 0.55; env.fog_density = 0.0006
-	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.1
+	env.adjustment_enabled = true; env.adjustment_contrast = 1.09; env.adjustment_saturation = 1.14
 	we.environment = env; add_child(we)
 	sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; sun.directional_shadow_max_distance = 110; sun.directional_shadow_split_1 = 0.22; sun.shadow_bias = 0.06; sun.shadow_normal_bias = 1.4; sun.directional_shadow_fade_start = 0.85; sun.light_angular_distance = 0.0
 	add_child(sun)
@@ -69,6 +69,7 @@ func load_world(cb: Callable) -> void:
 	var rm := QuadMesh.new(); rm.size = Vector2(.008, .38); var rmt := StandardMaterial3D.new(); rmt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; rmt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; rmt.albedo_color = Color(.75, .8, .88, .28); rmt.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y; rm.material = rmt; rainfx.mesh = rm; add_child(rainfx)
 	for i in 7:
 		var l := OmniLight3D.new(); l.light_color = Color(1, .74, .42); l.omni_range = 21; l.omni_attenuation = 1.0; l.light_specular = .6; l.light_energy = 0; l.shadow_enabled = false; add_child(l); lamp_lights.append(l)
+	grass_setup()
 	cb.call(1.0)
 func mm(mesh: Mesh, mat: Material, xf: Array, pos: Vector3, vis: float, shadow: bool, cols = null) -> MultiMeshInstance3D:
 	var m := MultiMesh.new(); m.transform_format = MultiMesh.TRANSFORM_3D; m.mesh = mesh; m.instance_count = xf.size()
@@ -141,10 +142,32 @@ func _process(dt: float) -> void:
 	cloud = move_toward(cloud, cloud_t, dt * .025); G.rain = move_toward(G.rain, rain_t if cloud > .8 else 0.0, dt * .06); wat = move_toward(wat, 1.0 if G.rain > .1 else 0.0, dt * (.05 if G.rain > .1 else .012))
 	apply_sky(dt, ins)
 	var cam := get_viewport().get_camera_3d()
+	if G.player and not ins and int(G.data.set.gfx) > 0: grass_tick(G.player.global_position)
 	if cam:
 		rainfx.emitting = G.rain > .08 and not ins; rainfx.global_position = cam.global_position + Vector3(0, 9, 0) - cam.global_basis.z * 7
 		lt -= dt
 		if lt < 0: lt = .35; assign_lamps(cam.global_position - cam.global_basis.z * 12)
+var gmask: PackedByteArray; var gw := 0; var gmm: MultiMesh; var gat := Vector3(1e9, 0, 0); var gjob := -1; const GN := 72
+func ground(x: float, z: float) -> int: # 0 hard, 1 lawn, 2 rough
+	var i := int(x + 1400); var j := int(z + 1400); return gmask[j * gw + i] if i >= 0 and j >= 0 and i < gw and j < gw else 2
+func grass_setup() -> void:
+	gmask = FileAccess.get_file_as_bytes("res://data/ground.bin"); gw = 2800; var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var r := RandomNumberGenerator.new(); r.seed = 4
+	for b in 9:
+		var a := r.randf() * TAU; var o := Vector3(r.randf_range(-.22, .22), 0, r.randf_range(-.22, .22)); var w := Vector3(cos(a), 0, sin(a)) * .014; var ln := Vector3(r.randf_range(-.07, .07), r.randf_range(.12, .27), r.randf_range(-.07, .07))
+		for v in [[o - w, 0.0], [o + w, 0.0], [o + ln, 1.0]]: st.set_uv(Vector2(0, v[1])); st.set_normal(Vector3.UP); st.add_vertex(v[0])
+	gmm = MultiMesh.new(); gmm.transform_format = MultiMesh.TRANSFORM_3D; gmm.use_custom_data = true; gmm.mesh = st.commit(); gmm.instance_count = GN * GN; gmm.visible_instance_count = 0; var m := ShaderMaterial.new(); m.shader = load("res://shaders/grass.gdshader")
+	var o2 := MultiMeshInstance3D.new(); o2.multimesh = gmm; o2.material_override = m; o2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; o2.custom_aabb = AABB(Vector3(-2000, -50, -2000), Vector3(4000, 500, 4000)); add_child(o2)
+func grass_tick(p: Vector3) -> void: # lay tufts on real lawns and fields round the player
+	if p.distance_squared_to(gat) < 25: return
+	gat = p; var n := 0; var s := .62; var ox := floorf(p.x / s); var oz := floorf(p.z / s); var H := GN / 2; var buf := PackedFloat32Array(); buf.resize(GN * GN * 16)
+	for i in range(-H, H):
+		for j in range(-H, H):
+			var gx := ox + i; var gz := oz + j; var h := fposmod(sin(gx * 12.9898 + gz * 78.233) * 43758.5, 1.0); var h2 := fposmod(h * 57.31, 1.0); var x := (gx + h) * s; var z := (gz + h2) * s; var d := (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z)
+			if d > 460: continue
+			var k := ground(x, z); if k == 0: continue
+			var sc := (.62 if k == 1 else 1.35) * (.7 + h2 * .7) * clampf((460 - d) / 160.0, 0, 1); var a := h * TAU; var c := cos(a) * sc; var q := sin(a) * sc; var o := n * 16
+			buf[o] = c; buf[o + 2] = q; buf[o + 3] = x; buf[o + 5] = sc; buf[o + 7] = G.height(x, z) - .02; buf[o + 8] = -q; buf[o + 10] = c; buf[o + 11] = z; buf[o + 12] = h2; n += 1
+	gmm.buffer = buf; gmm.visible_instance_count = n
 func night() -> float: return 1.0 - smoothstep(-.09, .10, sun_el())
 func sun_el() -> float: return sin((G.hour - 6.0) / 12.0 * PI) * .86 + .02
 func apply_sky(dt: float, ins: bool) -> void:
@@ -154,9 +177,9 @@ func apply_sky(dt: float, ins: bool) -> void:
 	env.background_energy_multiplier = lerpf(1.0, .75, cloud) 
 	var sd := d if el > -.02 else Vector3(-d.x, maxf(-d.y, .35), d.z).normalized()
 	sun.look_at_from_position(sd * 50, Vector3.ZERO, Vector3.UP if absf(sd.y) < .98 else Vector3.RIGHT)
-	var day := smoothstep(-.02, .16, el); sun.light_energy = lerpf(.10, 1.75 * (1.0 - cloud * .55) * (1.0 - G.rain * .4), day) if el > -.02 else .28
+	var day := smoothstep(-.02, .16, el); sun.light_energy = lerpf(.10, 2.25 * (1.0 - cloud * .55) * (1.0 - G.rain * .4), day) if el > -.02 else .28
 	sun.light_color = Color(1, .95, .87).lerp(Color(1, .55, .28), dusk * .85) if el > -.02 else Color(.55, .65, 1.0)
-	env.ambient_light_sky_contribution = lerpf(1.0, .25, ni); env.ambient_light_color = Color(.22, .26, .42); env.ambient_light_energy = lerpf(1.15, 1.7, ni); env.fog_density = lerpf(.00028, .0026, G.rain) + cloud * .0002 + dusk * .0002
+	env.ambient_light_sky_contribution = lerpf(.38, .25, ni); env.ambient_light_color = Color(.60, .585, .56).lerp(Color(.22, .26, .42), ni); env.ambient_light_energy = lerpf(.95, 1.7, ni); env.fog_density = lerpf(.00028, .0026, G.rain) + cloud * .0002 + dusk * .0002
 	var fc := Color(.68, .75, .82).lerp(Color(.85, .58, .42), dusk * .7).lerp(Color(.02, .025, .04), ni); env.fog_light_color = fc.lerp(Color(.5, .53, .57) * lerpf(1, .06, ni), cloud * .5); env.fog_sun_scatter = .1
 	sky_t -= dt
 	if sky_t < 0:
