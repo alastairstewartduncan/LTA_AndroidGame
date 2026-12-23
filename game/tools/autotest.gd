@@ -27,6 +27,14 @@ func _ready() -> void:
 			while tt < 150 and L.rivals.size() == 3 and not L.rivals.all(func(o): return o.has_meta("fin")):
 				tt += 5; P.hp = 100; await wait(5); if tt % 15 == 0: print(rn, " t", tt, " left ", L.rivals.map(func(o): return int(o.path_left()) if not o.has_meta("fin") else -1), " v ", L.rivals.map(func(o): return int(o.fv)), " ", L.rivals.map(func(o): return Vector3i(o.global_position)), " ", L.rivals.map(func(o): return [o.dead, o.freeze, int(o.hp), snappedf(o.stuck, .1), snappedf(o.rev, .1), o.pi_, snappedf(o.global_basis.y.y, .1), o.sleeping]))
 			print("RACE ", rn, " all home in ", tt); G.missions.fail("x"); await wait(.5)
+	if only == "town":
+		G.traffic.on = false; G.hour = 14.0; G.world.wx = 900; G.world.cloud_t = .3; G.hud.visible = false; P.body.visible = false; P.set_process(false); var M := func(x: float, y: float) -> Vector3: var q := Vector3((x - 1485.75) * .8862837, 0, (y - 1437.49) * .8862837); q.y = G.height(q.x, q.z); return q
+		var V := []
+		for q in [["Berry Lane", 1440.0, 1435.0, 34.0], ["Fell Brow", 1395.0, 1660.0, 34.0], ["Market Place", 1500.0, 1470.0, 30.0], ["Calfcote Lane", 1700.0, 1560.0, 40.0], ["Derby Road", 890.0, 1150.0, 22.0], ["Higher Road", 1750.0, 1240.0, 40.0]]:
+			var ra := G.nearest_road(M.call(q[1], q[2]), 4); var up: Vector3 = ra.dir if G.height(ra.pos.x + ra.dir.x * 30, ra.pos.z + ra.dir.z * 30) > ra.pos.y else -ra.dir; var rb := G.nearest_road(ra.pos + up * q[3], 2); print(q[0], " -> ", G.edges[ra.e].n, " rise ", snappedf(rb.pos.y - ra.pos.y, .1), " over ", q[3]); V.append([ra.pos, 1.9, rb.pos, 1.7])
+		V.append([M.call(1150, 1290), 55, M.call(1330, 1180), 0]); V.append([M.call(870, 1580), 90, M.call(1300, 1350), 0])
+		for i in V.size(): P.teleport(V[i][0]); await wait(1.2); P.cam.global_position = V[i][0] + Vector3.UP * V[i][1]; P.cam.look_at(V[i][2] + Vector3.UP * V[i][3]); P.cam.fov = 62; P.cam.far = 3500; await wait(.3); await shot("w%d" % i)
+		G.hud.visible = true; P.set_process(true); P.body.visible = true
 	if only == "face":
 		G.traffic.on = false; G.hour = 13.0; G.hud.visible = false; P.teleport(Vector3(-322, 0, -170)); var f := Basis(Vector3.UP, -2.0); P.body.visible = false; var i := 0
 		for k in ["m1", "m2", "m3", "f1", "f2", "cop"]:

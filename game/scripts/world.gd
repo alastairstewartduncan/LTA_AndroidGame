@@ -77,6 +77,18 @@ func mm(mesh: Mesh, mat: Material, xf: Array, pos: Vector3, vis: float, shadow: 
 	var o := MultiMeshInstance3D.new(); o.multimesh = m; o.position = pos
 	if mat: o.material_override = mat
 	o.visibility_range_end = vis; o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(o); return o
+func far_tree(src: ArrayMesh, cone: bool) -> Mesh: # a lumpy low-poly crown stands in for the leafy tree beyond ~200 m
+	var bb := src.get_aabb(); var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var H := bb.end.y; var R := minf(bb.size.x, bb.size.z) * .42; var rg := RandomNumberGenerator.new(); rg.seed = 9; var rows := 5; var cols := 8; var P := []
+	for i in rows + 1:
+		var f := float(i) / rows; P.append([])
+		for j in cols:
+			var a := TAU * j / cols; var r := (1.0 - f) * R if cone else sin(PI * (.08 + f * .9)) * R; r *= rg.randf_range(.82, 1.14) if i < rows else 1.0; P[i].append(Vector3(cos(a) * r, lerpf(H * (.08 if cone else .26), H * .97, f), sin(a) * r))
+	var c0 := Color(.035, .085, .035) if cone else Color(.15, .235, .055); var mid := Vector3(0, H * .5, 0)
+	for i in rows:
+		for j in cols:
+			var q := [P[i][j], P[i + 1][j], P[i + 1][(j + 1) % cols], P[i][(j + 1) % cols]]; var sh := rg.randf_range(.75, 1.25)
+			for t in [0, 1, 2, 0, 2, 3]: st.set_color(c0 * sh * lerpf(.55, 1.35, q[t].y / H)); st.set_normal((q[t] - mid).normalized()); st.add_vertex(q[t])
+	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 1; m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED; st.set_material(m); return st.commit()
 func props(p: Dictionary) -> void:
 	var bark := StandardMaterial3D.new(); bark.albedo_color = Color(.20, .16, .12); bark.roughness = 1
 	var tm := []
@@ -87,7 +99,10 @@ func props(p: Dictionary) -> void:
 		var k := Vector3i(floori(t[0] / 200.0), floori(t[2] / 200.0), int(t[4])); var pos := Vector3(k.x * 200 + 100, 0, k.y * 200 + 100)
 		if not g.has(k): g[k] = [pos, []]
 		var b := Basis(Vector3.UP, t[0] * 1.7 + t[2]).scaled(Vector3.ONE * float(t[3]) * Vector3(1, .92 + fmod(absf(t[0]), .2), 1)); g[k][1].append(Transform3D(b, Vector3(t[0], t[1], t[2]) - pos))
-	for k in g: mm(tm[k.z], null, g[k][1], g[k][0], 620, true)
+	var far: Array[Mesh] = [far_tree(tm[0], false), far_tree(tm[1], false), far_tree(tm[2], true)]
+	for k in g:
+		mm(tm[k.z], null, g[k][1], g[k][0], 215, true)
+		var o := mm(far[k.z], null, g[k][1], g[k][0], 1300, false); o.visibility_range_begin = 215
 	# lamps
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cy := CylinderMesh.new(); cy.top_radius = .05; cy.bottom_radius = .075; cy.height = 6.2; cy.radial_segments = 7; cy.rings = 0; st.append_from(cy, 0, Transform3D(Basis(), Vector3(0, 3.1, 0)))

@@ -2,9 +2,9 @@ extends Node
 # Shared state, map queries, saving.
 signal toast(t: String, big: bool)
 const HM := 2200.0
-const HS := 10.0
+const HS := 5.0
 var hf: PackedFloat32Array
-var hn := 441
+var hn := 881
 var nodes: Array[Vector3] = []
 var edges: Array = []          # {n,c,w,u,a,b,p:PackedVector3Array,l}
 var adj: Array = []            # node -> [edge idx]

@@ -1,5 +1,5 @@
 """Bake Longridge: terrain, streets with kerbs, houses, landmarks, props -> binary chunks for Godot."""
-import cv2,numpy as np,json,math,struct,os,random,shapely,triangle as TR
+import sys,cv2,numpy as np,json,math,struct,os,random,shapely,triangle as TR
 from collections import defaultdict
 from shapely.geometry import LineString,Point,Polygon,box,MultiPolygon
 from shapely.ops import unary_union,linemerge
@@ -7,6 +7,7 @@ from shapely.strtree import STRtree
 from shapely import contains_xy
 from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import gaussian_filter,map_coordinates
+import survey as SV
 random.seed(11);np.random.seed(11)
 D='/home/claude/dl/';OUT=D+'world/';os.makedirs(OUT,exist_ok=True)
 OX,OY,MPP=1485.75,1437.49,0.8862837
@@ -15,13 +16,9 @@ RD=json.load(open('roads.json'));LAY=json.load(open('layers.json'));L={n:i for i
 SH=[s.split('|')[0] for s in LAY['shops']]
 CH=200;N=7   # chunk size, half-count
 # ---------------- heights
-cp="911,1085,108 843,1623,107 975,2770,82 906,2417,92 1306,2023,112 1455,1497,122 1152,1258,113 1587,1375,128 1910,1010,155 2045,826,172 2222,550,195 2640,328,211 2934,100,224 2750,58,226 2700,1100,122 2270,1480,125 2820,1400,120 1775,1757,118 1905,2149,99 2700,2600,72 0,362,92 124,1460,95 0,1465,91 881,52,114 1400,300,128 1800,300,158 2300,100,205 0,2500,76 1200,650,117 1800,700,150 2250,1250,136 700,735,104 400,985,98 800,2000,100 500,2300,90 200,2750,78 1500,2400,93 2200,2000,96 1100,1900,105"
-P=np.array([list(map(float,q.split(','))) for q in cp.split()]);P[:,0]=(P[:,0]-OX)*MPP;P[:,1]=(P[:,1]-OY)*MPP
 HG=5.0;HM=2200;gx=np.arange(-HM,HM+1,40.);gg=np.stack(np.meshgrid(gx,gx),-1).reshape(-1,2)
-rb=RBFInterpolator(P[:,:2],P[:,2],smoothing=30,kernel='thin_plate_spline',degree=1)
-h=rb(gg).reshape(len(gx),len(gx));h=np.clip(h,55,330)
-n=int(2*HM/HG)+1;H=cv2.resize(h.astype(np.float32),(n,n),interpolation=cv2.INTER_CUBIC)
-r=np.random.RandomState(4);H+=gaussian_filter(r.randn(n,n),14)*42+gaussian_filter(r.randn(n,n),30)*70
+# measured ground heights (LiDAR-based terrain tiles), 5 m grid
+n=int(2*HM/HG)+1;zz,xx=np.mgrid[0:n,0:n];H=SV.ground(xx*HG-HM,zz*HG-HM).astype(np.float32);print('ground',H.min(),H.max())
 def hs(x,z):
     x=np.atleast_1d(np.asarray(x,float));z=np.atleast_1d(np.asarray(z,float))
     return map_coordinates(H,[(z+HM)/HG,(x+HM)/HG],order=1,mode='nearest')
@@ -70,9 +67,9 @@ corr=unary_union([road,pav]);print('road m2',road.area,'pav',pav.area)
 # level reservoirs
 zz,xx=np.mgrid[0:n,0:n];XX=xx*HG-HM;ZZ=zz*HG-HM;lev=[]
 for w in Z['water']:
-    x0,y0,x1,y1=w.bounds;c=np.array(w.exterior.coords);lv=float(np.percentile(hs(c[:,0],c[:,1]),35));lev.append(lv)
+    x0,y0,x1,y1=w.bounds;c=np.array(w.exterior.coords);ci=w.buffer(-min(12,.2*math.sqrt(w.area)));ci=ci if not ci.is_empty else w;q=np.array([(p.x,p.y) for g in getattr(ci,'geoms',[ci]) for p in [g.representative_point(),g.centroid]]);lv=float(np.median(hs(q[:,0],q[:,1])));lev.append(lv)
     s=(XX>x0-70)&(XX<x1+70)&(ZZ>y0-70)&(ZZ<y1+70);pts=shapely.points(XX[s],ZZ[s]);d=shapely.distance(pts,w)
-    k=np.clip(1-d/55,0,1);k=k*k*(3-2*k);tgt=np.where(d<=0,lv-2.5,lv+.9);H[s]=H[s]*(1-k)+tgt*k
+    k=np.clip(1-d/9,0,1);k=k*k*(3-2*k);tgt=np.where(d<=0,lv-2.5,np.maximum(H[s],lv+.5));H[s]=H[s]*(1-k)+tgt*k
 # flatten under roads crossfall: smooth heights strongly near roads
 Hs=gaussian_filter(H,2.6);rm=np.zeros((n,n),np.uint8)
 for e,l in zip(E,lines):cv2.polylines(rm,[((np.array(l.coords)+HM)/HG).astype(np.int32)],False,255,3)
@@ -163,14 +160,14 @@ STONES=[(1.,1.,1.),(.92,.92,.95),(1.05,1.02,.95),(.82,.82,.84),(.96,.93,.88)]
 DOORS=[(.42,.08,.08),(.08,.18,.32),(.08,.24,.14),(.12,.12,.13),(.78,.78,.76),(.34,.42,.46),(.46,.3,.14),(.05,.11,.10)]
 props=dict(lamps=[],trees=[],post=[],bins=[],park=[],bench=[],peds=[],signs=[])
 placed=[]
-def terrace(x,z,nx,nz,w,seed,shop=None,fl=2,ends=(True,True),wide=False):
-    r=random.Random(seed);d=9.2;key=ck(x,z)
+def terrace(x,z,nx,nz,w,seed,shop=None,fl=2,ends=(True,True),wide=False,d=9.2):
+    r=random.Random(seed);key=ck(x,z)
     pts=[(x+nz*a+nx*b,z-nx*a+nz*b) for a in(-w/2,w/2) for b in(0,-d)];hh=hs([p[0] for p in pts],[p[1] for p in pts]);y=float(max(hh[0],hh[2]))+.12;lo=float(hh.min())-y-.6
     f=F(x,z,nx,nz,y,key);he=(3.0 if shop is None else 3.35)+2.75*(fl-1);c=r.choice(STONES);rn=r.random()
     wm='stone' if rn<.86 else 'render';wc=c if wm=='stone' else r.choice([(1,1,.97),(.93,.9,.82),(.85,.88,.9)])
     wall(f,-w/2,0,w/2,0,lo,he,wm,wc);wall(f,w/2,0,w/2,-d,lo,he,wm,wc);bk='brick' if r.random()<.35 else wm;wall(f,w/2,-d,-w/2,-d,lo,he,bk,(1,1,1) if bk=='brick' else wc);wall(f,-w/2,-d,-w/2,0,lo,he,wm,wc)
-    gable(f,-w/2,w/2,-d,0,he,2.5+(.3 if fl>2 else 0),'slate',tint((1,1,1),r.uniform(.85,1.1)),wm,wc,ov=.22,ends=ends,fc=r.choice([(.9,.9,.88),(.12,.12,.13),(.3,.2,.14)]))
-    chim(f,w/2-.32,-d/2,he+2.5,'stone' if r.random()<.6 else 'brick',(1,1,1))
+    rs=d*.27;gable(f,-w/2,w/2,-d,0,he,rs,'slate',tint((1,1,1),r.uniform(.85,1.1)),wm,wc,ov=.22,ends=ends,fc=r.choice([(.9,.9,.88),(.12,.12,.13),(.3,.2,.14)]))
+    chim(f,w/2-.32,-d/2,he+rs,'stone' if r.random()<.6 else 'brick',(1,1,1))
     boxx(f,-w/2+.02,w/2-.02,-.02,.035,he-.32,he-.1,'concrete',(.8,.74,.62),'detail',False)
     ww=1.12;W='win_sash' if r.random()<.45 else 'win_upvc';wl=L[W]
     nwin=2 if w>4.6 else 1
@@ -195,7 +192,7 @@ def terrace(x,z,nx,nz,w,seed,shop=None,fl=2,ends=(True,True),wide=False):
             q=[f.P(-w/2+.2,2.25,1.25),f.P(w/2-.2,2.25,1.25),f.P(w/2-.2,2.66,.13),f.P(-w/2+.2,2.66,.13)];
             for i in range(int(w/.4)):
                 a0=-w/2+.2+i*.4;a1=min(a0+.4,w/2-.2);cc=ps if i%2 else (.92,.9,.86);quad('detail',key,f.P(a0,2.25,1.25),f.P(a1,2.25,1.25),f.P(a1,2.66,.13),f.P(a0,2.66,.13),[(0,0),(1,0),(1,1),(0,1)],L['plain'],cc);quad('detail',key,f.P(a1,2.24,1.25),f.P(a0,2.24,1.25),f.P(a0,2.65,.13),f.P(a1,2.65,.13),[(0,0),(1,0),(1,1),(0,1)],L['plain'],tint(cc,.6))
-        props['signs'].append([SH[shop],round(f.P(0,0,1.5)[0],1),round(y,1),round(f.P(0,0,1.5)[2],1)])
+        props['signs'].append([SH[shop],round(float(f.P(0,0,1.5)[0]),1),round(y,1),round(float(f.P(0,0,1.5)[2]),1)])
 def drape(f,a0,a1,b0,b1,mat,col=(1,1,1),up=.03,seg=2.):
     k=max(1,int(abs(b1-b0)/seg));s=SC[mat]
     for i in range(k):
@@ -214,21 +211,24 @@ def fence(p0,p1,hgt,mat,col=(1,1,1),t=.12,surf='shell',coll=True):
         quad(surf,key,D_,C_,D2,C2,[(0,0),(l/k/s,0),(l/k/s,t/s),(0,t/s)],L[mat],tint(col,1.1))
         if i==0:quad(surf,key,B2,A,D_,C2,[(0,0),(t/s,0),(t/s,-hgt/s),(0,-hgt/s)],L[mat],col)
         if i==k-1:quad(surf,key,B,A2,D2,C_,[(0,0),(t/s,0),(t/s,-hgt/s),(0,-hgt/s)],L[mat],col)
-def semi(x,z,nx,nz,style,seed,setb,plot,w=None):
-    r=random.Random(seed);key=ck(x,z);w=w or {'semi':6.6,'det':9.2,'bung':10.5,'new':8.2}[style];d={'semi':8,'det':8.4,'bung':8.8,'new':8.6}[style]
+def semi(x,z,nx,nz,style,seed,setb,plot,w=None,d=None,across=False,joined=False,pal=None,drv=True,mat=None):
+    r=random.Random(seed);key=ck(x,z);w=w or {'semi':6.6,'det':9.2,'bung':10.5,'new':8.2}[style];d=d or {'semi':8,'det':8.4,'bung':8.8,'new':8.6}[style]
     pts=[(x+nz*a+nx*b,z-nx*a+nz*b) for a in(-w/2,w/2) for b in(0,-d)];hh=hs([p[0] for p in pts],[p[1] for p in pts]);y=float(hh.mean()*.4+hh.max()*.6)+.1;lo=float(hh.min())-y-.8
-    f=F(x,z,nx,nz,y,key);fl=1 if style=='bung' else 2;he=2.55+2.6*(fl-1);srnd=random.Random(seed//50)  # estates share a palette
+    f=F(x,z,nx,nz,y,key);fl=1 if style=='bung' else 2;he=2.55+2.6*(fl-1);srnd=random.Random(seed//50 if pal is None else pal)  # estates share a palette
     if style=='new':wm=srnd.choice(['brick','stone','brick']);wc=srnd.choice([(1,1,1),(1.08,1.0,.92),(.9,.86,.84)])
     else:wm=srnd.choice(['brick','render','brick','stone']);wc=(1,1,1) if wm!='render' else r.choice([(1,1,1),(.95,.92,.84),(.88,.9,.92)])
+    if mat:wm=mat;wc=r.choice(STONES) if mat=='stone' else (1,1,1)
     rm,rc=srnd.choice([('tile',(1,1,1)),('tile',(.62,.66,.72)),('slate',(1,1,1)),('tile',(.8,.62,.55))]);upper='render' if (wm=='brick' and srnd.random()<.45 and fl==2) else wm
     for a in[(-w/2,0,w/2,0),(w/2,0,w/2,-d),(w/2,-d,-w/2,-d),(-w/2,-d,-w/2,0)]:
         if upper!=wm:wall(f,*a,lo,2.6,wm,wc);wall(f,*a,2.6,he,upper,(1,1,1),ao=False)
         else:wall(f,*a,lo,he,wm,wc)
-    rise=2.3 if fl==2 else 2.6
-    if style=='semi' and srnd.random()<.5 or (style=='bung' and srnd.random()<.6):hip(f,-w/2,w/2,-d,0,he,rise+.2,rm,rc)
+    rise=min(3.4,(w if across else d)*.29)
+    if across:   # gable end to the street
+        g=F(*f.P(0,0,-d/2)[::2],f.r[0],f.r[1],y,key);gable(g,-d/2,d/2,-w/2,w/2,he,rise,rm,rc,upper,wc if upper==wm else (1,1,1))
+    elif not joined and style=='semi' and srnd.random()<.5 or (style=='bung' and srnd.random()<.6):hip(f,-w/2,w/2,-d,0,he,rise+.2,rm,rc)
     else:gable(f,-w/2,w/2,-d,0,he,rise,rm,rc,upper,wc if upper==wm else (1,1,1))
-    if r.random()<.7 or style!='new':chim(f,w/2-.5,-d/2,he+rise-.4,'brick',(1,1,1),hh=1.1)
-    if style=='new' and r.random()<.6: # projecting gable
+    if (r.random()<.7 or style!='new') and style!='shed':chim(f,(w/2-.5 if not across else 0.),-d/2,he+rise-.4,'brick',(1,1,1),hh=1.1)
+    if style=='new' and not across and not joined and w>7 and r.random()<.6: # projecting gable
         gx=r.choice((-1,1))*w*.22;gw=w*.46;ff=F(*f.P(gx,0,0)[::2],nx,nz,y,key)
         # rotate: gable end faces street
         g=F(*f.P(gx,0,-1.2)[::2],f.r[0],f.r[1],y,key)  # local: a along -n? 
@@ -242,7 +242,7 @@ def semi(x,z,nx,nz,style,seed,setb,plot,w=None):
             quad('shell',key,*q,[(0,0),(1,0),(1,1),(0,1)],L['plain'],(.93,.93,.92))
         fb=.7;fx=gx
     else:fb=0;fx=None
-    wl=L['win_upvc'];dc=r.choice(DOORS);gar=(style in('det','new') or (style=='bung' and r.random()<.5))
+    wl=L['win_upvc'];dc=r.choice(DOORS);gar=drv and w>8 and (style in('det','new') or (style=='bung' and r.random()<.5))
     if style=='semi':
         dec(f,-w*.18,.65,2.4,1.55,0,L['win_wide']);dec(f,w*.33,.02,1.,2.15,0,L['door'],dc,em=0.);dec(f,-w*.18,3.3,2.1,1.35,0,wl);dec(f,w*.3,3.3,1.1,1.2,0,wl)
         q=boxx(f,w*.33-.8,w*.33+.8,0,.8,2.25,2.4,'plain',(.9,.9,.88),'detail',False)
@@ -261,7 +261,7 @@ def semi(x,z,nx,nz,style,seed,setb,plot,w=None):
         if fl==2:dec(f,a,3.3,1.4,1.25,-d,wl,side='b')
     dec(f,-d*.5,3.3 if fl==2 else .9,.8,1.,w/2,wl,side='r')
     # garden
-    dx=(gx if style!='semi' else w*.5+.9) if setb>4 else None
+    dx=((gx if style!='semi' else w*.5+.9) if setb>4 else None) if drv else None
     if dx is not None:
         dw=1.45;drape(f,dx-dw,dx+dw,0,setb+.1,'blockpave' if r.random()<.55 else 'asphalt',tint((1,1,1),r.uniform(.8,1.1)))
         if r.random()<.55 and setb>5.2:
@@ -278,17 +278,39 @@ def semi(x,z,nx,nz,style,seed,setb,plot,w=None):
     if r.random()<.3 and setb>4:
         p=G(-(dx or 0)*.8 or 2,setb*.55);props['trees'].append([round(p[0],1),round(p[1],1),round(r.uniform(.35,.6),2),r.randint(0,2)])
     q0,q1=G(-plot/2,-d),G(-plot/2,-d-9);q2=G(plot/2,-d-9)
-    if not corr.intersects(LineString([q0,q1,q2]).buffer(1.)):
+    if plot>0 and not corr.intersects(LineString([q0,q1,q2]).buffer(1.)) and not RB.intersects(LineString([q0,q1,q2]).buffer(.5)):
         fence(q0,q1,1.7,'timber',t=.06);fence(q1,q2,1.7,'timber',t=.06)
         if r.random()<.35:p=G(r.uniform(-3,3),-d-7);props['trees'].append([round(p[0],1),round(p[1],1),round(r.uniform(.45,.9),2),r.randint(0,2)])
-# ---------------- mapped buildings
-bp=polys(lab==ks.index('bld'),35,1.5);church={'paul':w2(1408,1305),'wilf':w2(838,1246),'law':w2(1334,2064)}
-kept=[]
-for p in bp:
-    p=p.difference(corr.buffer(.6));p=max(getattr(p,'geoms',[p]),key=lambda g:g.area) if not p.is_empty else p
-    if p.is_empty or p.area<30 or any(p.distance(Point(*c))<12 for c in church.values()):continue
-    kept.append(p)
-print('mapped buildings',len(kept))
+# ---------------- real buildings from the survey
+church={'paul':w2(1408,1305),'wilf':w2(838,1246),'law':w2(1334,2064)}
+SH_,SW_=3600,3840;rmask=np.zeros((SH_,SW_),np.uint8)
+def rast(img,g,v):
+    for p in getattr(g,'geoms',[g]):
+        if p.geom_type!='Polygon' or p.is_empty:continue
+        t=lambda q:np.stack(SV.w2s(*np.array(q.coords).T),1).round().astype(np.int32)
+        cv2.fillPoly(img,[t(p.exterior)]+[t(q) for q in p.interiors],v)
+rast(rmask,corr,1);bm=SV.footprints(rmask);osm=np.zeros_like(bm)
+for p in polys(lab==ks.index('bld'),35,1.5):rast(osm,p,1)
+n_,lb_=cv2.connectedComponents(osm)
+for q in range(1,n_):          # newer estates that only the street map has
+    m_=lb_==q
+    if (bm[m_]>0).mean()<.12:bm[m_]=1
+n_,lb_,st_,_=cv2.connectedComponentsWithStats(bm,connectivity=4);RECT=[];ODD=[]
+for q in range(1,n_):
+    x_,y_,w_,h_,a_=st_[q]
+    if a_*SV.S**2<9:continue
+    c_=(lb_[y_:y_+h_,x_:x_+w_]==q).astype(np.uint8);cx_,cz_=SV.s2w(x_+w_/2,y_+h_/2)
+    if any(math.dist((cx_,cz_),c)<24 for c in church.values()):continue
+    A_=a_*SV.S**2;rs_=SV.decomp(cv2.copyMakeBorder(c_,2,2,2,2,cv2.BORDER_CONSTANT),(x_-2,y_-2));cov=sum(t[4]*t[5] for t in rs_)
+    zn_=zone(float(cx_),float(cz_))
+    if (A_>420 and max(t[5] for t in rs_)>13) or (zn_ in('ind','sch') and A_>150):
+        cs_,_h=cv2.findContours(cv2.copyMakeBorder(c_,2,2,2,2,cv2.BORDER_CONSTANT),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE);g_=cv2.approxPolyDP(max(cs_,key=cv2.contourArea),2.,True)[:,0]
+        u_,v_=SV.s2w(g_[:,0]+x_-2+.5,g_[:,1]+y_-2+.5);p=Polygon(list(zip(u_,v_))).buffer(.35,join_style=2).buffer(0) if len(g_)>2 else Polygon();p=p.difference(corr.buffer(.4));p=max(getattr(p,'geoms',[p]),key=lambda g:g.area) if not p.is_empty else p
+        if p.area>120:ODD.append((p,zn_,rs_ if len(rs_)==1 else None));continue
+    RECT+=[(t,q,len(rs_)) for t in rs_]
+RP=lambda t:Polygon([(t[0]+t[2]*a*t[4]/2-t[3]*b*t[5]/2,t[1]+t[3]*a*t[4]/2+t[2]*b*t[5]/2) for a,b in((-1,-1),(1,-1),(1,1),(-1,1))])
+RB=unary_union([RP(t).buffer(-.2) for t,_,_ in RECT if t[5]>1]+[p for p,_,_ in ODD]);shapely.prepare(RB)
+print('real buildings',len(RECT),'large',len(ODD))
 def rectof(p):
     q=np.array(p.minimum_rotated_rectangle.exterior.coords)[:4];a,b_=q[1]-q[0],q[2]-q[1];return q.mean(0),a,b_
 nr=lambda x,z:min(((l.distance(Point(x,z)),i) for i,l in enumerate(lines)))
@@ -321,15 +343,22 @@ def bigb(p,zn):
     for _ in range(int(min(7,A/300))):
         a,b_=random.uniform(-9,9),random.uniform(-9,9)
         if p.buffer(-3).contains(Point(*f.P(a,0,b_)[::2])):boxx(f,a-1.2,a+1.2,b_-.9,b_+.9,0,1.3,'cladding',(.8,.8,.8),'detail',False)
-for p in kept:
-    c,a,b_=rectof(p);la,lb=np.linalg.norm(a),np.linalg.norm(b_);zn=zone(*c)
-    if p.area<210 and zn not in('ind','ret','sch') and p.area/(la*lb)>.6:
-        dd,i=nr(*c);q=lines[i].interpolate(lines[i].project(Point(*c)));v=np.array([q.x-c[0],q.y-c[1]]);v/=np.linalg.norm(v)+1e-9
-        ax=[a/la,-a/la,b_/lb,-b_/lb];n_=max(ax,key=lambda t:t@v);dep=la if abs(n_@(a/la))>.9 else lb;wid=lb if dep==la else la
-        fr=c+n_*(4.2);setb=max(0,min(9,dd-4.2-E[i]['w']/2-2)) if E[i]['c']!='V' and dd<30 else 0
-        semi(fr[0],fr[1],n_[0],n_[1],'det' if wid>7.5 else 'semi',int(1000+i*50+random.random()*49),setb,wid+2.5,w=max(5.5,min(wid,12)))
+def shedroof(p,t):   # big single-span works and barns: shallow pitched roof
+    x,z,ux,uz,l,w=t;k=max(1,round(w/22));y=float(hs(*zip(*[(q[0],q[1]) for q in p.exterior.coords[:-1]])).max())+.15;lo=float(hs(*zip(*[(q[0],q[1]) for q in p.exterior.coords[:-1]])).min())-y-.8
+    he=6.4 if l*w>700 else 4.6;f=F(x,z,-uz,ux,y,ck(x,z));wm,wc=random.choice([('cladding',(1,1,1)),('cladding',(.5,.62,.72)),('cladding',(.55,.66,.55)),('stone',(1,1,1)),('brick',(1,1,1))]);n0=w/k
+    for a in[(-l/2,w/2,l/2,w/2),(l/2,w/2,l/2,-w/2),(l/2,-w/2,-l/2,-w/2),(-l/2,-w/2,-l/2,w/2)]:
+        wall(f,*a,lo,2.4,'brick' if wm=='cladding' else wm,(.9,.85,.8) if wm=='cladding' else wc);wall(f,*a,2.4,he,wm,wc,ao=False)
+    for q in range(k):gable(f,-l/2,l/2,-w/2+q*n0,-w/2+(q+1)*n0,he,n0*.15,'cladding',(.62,.66,.68),wm,wc,ov=.15)
+    for sd,b in(('f',w/2),('b',-w/2)):
+        m=int(l/7)
+        for q in range(m):
+            a=(q-(m-1)/2)*l/m
+            if (q+len(props['signs']))%4==1:dec(f,a,0,3.8,4.0,b,L['shutter'],random.choice([(.3,.4,.5),(.7,.7,.7),(.5,.2,.15)]),side=sd,em=0.)
+            elif he>5:dec(f,a,3.6,3.0,1.5,b,L['win_ind'],side=sd)
+for p,zn,rs_ in ODD:
+    if rs_ and rs_[0][4]*rs_[0][5]>140 and zn in('ind','field','grass') and not corr.intersects(RP(rs_[0]).buffer(-.6)):shedroof(p,rs_[0])
     else:bigb(p,zn)
-    placed.append(p.buffer(.8))
+    placed.append(p.buffer(.6))
 for k_,c in church.items():placed.append(Point(*c).buffer(24))
 # ---------------- churches
 def church_(c,ang,Ln,Wd,tw,th,name,spire=0,tb=1):
@@ -388,10 +417,112 @@ def rect(x,z,nx,nz,w,d,fr=0.):
     r=(nz,-nx);return Polygon([(x+r[0]*a+nx*b_,z+r[1]*a+nz*b_) for a,b_ in((-w/2,fr),(w/2,fr),(w/2,-d),(-w/2,-d))])
 def at(l,s):
     p=l.interpolate(s);q0=l.interpolate(max(0,s-2.5));q1=l.interpolate(min(l.length,s+2.5));d=np.array([q1.x-q0.x,q1.y-q0.y]);d/=np.linalg.norm(d)+1e-9;return p,d
+LT=STRtree(lines);TERR={'Berry Lane','Market Place','Derby Road','Stonebridge Terrace','Humber Street','Severn Street','Lee Street','Trent Street','Little Lane','Mersey Street'}
+shrun=[];real=0;edgeb=defaultdict(float)
+def frontof(t):
+    x,z,ux,uz,l,w=t;best=None
+    for i_ in LT.query(Point(x,z).buffer(45)):
+        if E[i_]['c']=='V' and best and best[0]<30:continue
+        g=lines[i_];q=g.interpolate(g.project(Point(x,z)));d=math.hypot(q.x-x,q.y-z)+(12 if E[i_]['c']=='V' else 0)
+        if best is None or d<best[0]:best=(d,i_,q.x-x,q.y-z)
+    return best
+jobs=[]
+for t,comp,nr_ in RECT:
+    b=frontof(t);x,z,ux,uz,l,w=t;jobs.append((t,comp,nr_,b))
+for t,comp,nr_,b in jobs:
+    x,z,ux,uz,l,w=t;A_=l*w;zn=zone(x,z)
+    if w<1.5:continue
+    if zn=='camp' and A_<75: # static caravans exactly where they stand
+        if corr.intersects(Point(x,z).buffer(2)):continue
+        y=float(hs([x],[z])[0])+.5;f=F(x-uz*2,z+ux*2,-uz,ux,y,ck(x,z));c=random.choice([(.9,.88,.8),(.7,.78,.7),(.85,.85,.85)]);h_=max(4.,min(6.,l/2));boxx(f,-h_,h_,-3.9,0,-1.5,2.4,'plain',c);gable(f,-h_,h_,-3.9,0,2.4,.6,'cladding',(.6,.6,.62),'plain',c,ov=.1);dec(f,-3,.8,2.4,1.2,0,L['win_wide']);dec(f,.4,0,.9,2,0,L['door'],(.9,.9,.9),em=0.);dec(f,3,.9,1.5,1,0,L['win_upvc']);addp(RP(t));cnt['caravan']+=1;continue
+    nm=E[b[1]]['n'] if b else '';hw=E[b[1]]['w']/2+2 if b else 0
+    v=np.array([b[2],b[3]]) if b else np.array([-uz,ux]);v=v/(np.linalg.norm(v)+1e-9)
+    st='t' if nm in stone_st and (b is None or b[0]<38) else('bung' if nm in bung else('new' if nm in newb else 'semi'))
+    if st=='semi' and l>17 and w<13 and b and E[b[1]]['c'] in'AS' and nm not in('Calfcote Lane','Little Lane'):st='t'
+    lng,d1_,d2_=SV.ridge_long(x,z,ux,uz,l,w)
+    na=np.array([-uz,ux]);na=na if na@v>0 else -na;nb=np.array([ux,uz]);nb=nb if nb@v>0 else -nb
+    if l>12.5 or (na@v)>(nb@v)-.12:N_,W_,D_,acr=na,l,w,not lng
+    else:N_,W_,D_,acr=nb,w,l,lng
+    if l>13 or (nm in('Berry Lane','Market Place') and b[0]<30):acr=False
+    if st=='t' and nm in TERR and l<13 and D_>W_*1.05 and nr_==1:acr=False
+    c0=np.array([x,z]);fr=c0+N_*D_/2
+    # fronts sit under the wide road symbol on the source map: bring terrace fronts out to the pavement, trim anything that overlaps it
+    if A_>24:
+        ln=LineString([tuple(c0),tuple(c0+N_*(D_/2+7))]);hit=ln.intersection(corr);dd=hit.distance(Point(*c0)) if not hit.is_empty else None
+        if dd is not None:
+            gap=dd-D_/2
+            tgt=.2 if nm in TERR else 1.6
+            if gap<tgt:mv=gap-tgt
+            elif st=='t' and gap<(3.4 if nm in TERR else 2.4) and nr_<4:mv=gap-tgt
+            else:mv=0.
+            if D_+mv<4.5:
+                if D_+mv<1.5 or A_<60:continue
+                c0=c0-N_*(4.6-D_-mv);D_=4.6
+                fr=c0+N_*D_/2;fr=c0+N_*(D_/2+0.)
+            else:fr=c0+N_*(D_/2+mv);D_+=mv
+    r_=(N_[1],-N_[0]);sq=lambda a,b_:(fr[0]+r_[0]*a+N_[0]*b_,fr[1]+r_[1]*a+N_[1]*b_);PL=Polygon([sq(-W_/2,0),sq(W_/2,0),sq(W_/2,-D_),sq(-W_/2,-D_)])
+    if corr.intersects(PL.buffer(-.5)):
+        while W_>5 and corr.intersects(Polygon([sq(-W_/2,0),sq(W_/2,0),sq(W_/2,-D_),sq(-W_/2,-D_)]).buffer(-.5)):W_-=1.
+        PL=Polygon([sq(-W_/2,0),sq(W_/2,0),sq(W_/2,-D_),sq(-W_/2,-D_)])
+        if corr.intersects(PL.buffer(-.5)):cnt['skip']+=1;continue
+    setb=fr_d=max(0.,Point(*fr).distance(corr));pal=sum(map(ord,nm))*7+int(x//160)*3+int(z//160);seed=int(abs(x*13+z*7))
+    if b and E[b[1]]['c']!='V' and setb<30:edgeb[b[1]]+=W_
+    addp(PL.buffer(-.08));real+=1
+    if A_<36 or min(W_,D_)<3.4:   # garages, sheds, outbuildings
+        y=float(hs(*np.array(PL.exterior.coords)[:4].T).max())+.05;lo=float(hs(*np.array(PL.exterior.coords)[:4].T).min())-y-.5;f=F(fr[0],fr[1],N_[0],N_[1],y,ck(*fr));wm='stone' if st=='t' and seed%3 else ('brick' if seed%4 else 'timber');q_=(-W_/2,W_/2,-D_,0)
+        for a in[(q_[0],0,q_[1],0),(q_[1],0,q_[1],-D_),(q_[1],-D_,q_[0],-D_),(q_[0],-D_,q_[0],0)]:wall(f,*a,lo,2.35,wm,(1,1,1),ao=False)
+        if W_>=D_:gable(f,-W_/2,W_/2,-D_,0,2.35,D_*.26,'slate' if st=='t' else 'tile',(1,1,1),wm,(1,1,1),ov=.12)
+        else:g=F(*f.P(0,0,-D_/2)[::2],f.r[0],f.r[1],y,ck(*fr));gable(g,-D_/2,D_/2,-W_/2,W_/2,2.35,W_*.26,'slate' if st=='t' else 'tile',(1,1,1),wm,(1,1,1),ov=.12)
+        if W_>2.6:dec(f,0,0,min(2.4,W_-.4),2.05,0,L['garage'],random.choice([(.9,.9,.88),(.25,.27,.3),(.3,.2,.14)]),em=0.)
+        cnt['outbuilding']+=1;continue
+    if zn in('ind','sch') and A_>90:bigb(PL,zn);cnt['works']+=1;continue
+    back=0.
+    if D_>12.5 and W_>D_*.5 and not acr:back=D_-9.6;D_=9.6
+    berry=nm in('Berry Lane','Market Place') or (nm=='Derby Road' and z<w2(0,1330)[1]) or (nm=='Stonebridge Terrace' and z<w2(0,1700)[1])
+    if st=='t' and not acr or (W_>21 and st!='bung'):
+        u_=5.6 if berry else(4.9 if st=='t' else 5.8);n_=max(1,round(W_/u_));uw=W_/n_
+        for q in range(n_):
+            a=(q-(n_-1)/2)*uw;p_=sq(a,0);shp=None;fl=2;wide=False
+            if berry and setb<9 and D_>5:shrun.append((p_[0],p_[1],N_[0],N_[1],uw,seed+q*17,D_,q,n_,nm));continue
+            if st=='t':terrace(p_[0],p_[1],N_[0],N_[1],uw,seed+q*17,None,2,d=D_,ends=(q==0,q==n_-1));cnt['terrace']+=1
+            else:semi(p_[0],p_[1],N_[0],N_[1],'semi',seed+q,setb,0,w=uw,d=D_,joined=True,pal=pal,drv=False);cnt['town house']+=1
+            if setb>1.5 and st=='t' and setb<9:
+                f=F(p_[0],p_[1],N_[0],N_[1],0,ck(*p_));G=lambda a,b_:(f.P(a,0,b_)[0],f.P(a,0,b_)[2]);fence(G(-uw/2,setb-.2),G(uw*.1,setb-.2),.8,'stone',(.9,.88,.84),t=.25);fence(G(uw*.42,setb-.2),G(uw/2,setb-.2),.8,'stone',(.9,.88,.84),t=.25)
+    else:
+        mat='stone' if st=='t' or (nm in('Higher Road','Chapel Hill','Lower Lane','Dilworth Lane','Halfpenny Lane') and seed%3==0) or zn=='field' else None
+        sty={'t':'det','semi':'det','bung':'bung','new':'new'}[st];n_=2 if (W_>11.2 and sty!='bung' and not acr) else(2 if W_>19 else 1);uw=W_/n_
+        for q in range(n_):
+            p_=sq((q-(n_-1)/2)*uw,0);side=RB.intersects(Point(*sq((q-(n_-1)/2)*uw+(uw/2+1.8)*(1 if q or n_==1 else -1),-2)).buffer(.6))
+            semi(p_[0],p_[1],N_[0],N_[1],sty if n_==1 else('semi' if sty!='bung' else 'bung'),seed+q*3,min(setb,14),uw+2.4 if setb<16 else 0,w=uw,d=D_,across=acr,joined=n_>1,pal=pal,drv=setb>4 and (n_==1 or not side),mat=mat);cnt[sty if n_==1 else 'semi']+=1
+    if back>1.5:   # rear wing
+        bx,bz=sq(0,-D_-back/2);f=F(*sq(0,-D_),N_[0],N_[1],float(hs(*np.array(PL.exterior.coords)[:4].T).max())+.05,ck(bx,bz));wm='stone' if st=='t' else 'brick';boxx(f,-W_/2+.3,W_/2-.3,-back,0,-3,3.1,wm,(1,1,1),top='concrete',tc=(.6,.6,.62));m=int(W_/5)
+        for q in range(m):dec(f,(q-(m-1)/2)*W_/max(m,1),1.,1.4,1.2,-back,L['win_upvc'],side='b')
+# shops: every frontage on the shopping streets, in street order
+wa=min(range(len(shrun)),key=lambda q:math.dist(shrun[q][:2],andT)+(0 if shrun[q][9]=='Derby Road' else 60));sp={}
+if math.dist(shrun[wa][:2],andT)>13:wa=-1
+else:andDone=True
+for k_,c in list(special.items()):
+    q=min((q for q in range(len(shrun)) if q!=wa),key=lambda q:math.dist(shrun[q][:2],c))
+    if math.dist(shrun[q][:2],c)<30:sp[q]=k_;special.pop(k_)
+for q,(x,z,nx,nz,uw,sd_,D_,j_,n_,nm) in enumerate(shrun):
+    if q==wa:shp=20;print('Andertons at',x,z)
+    elif q in sp:shp=sp[q]
+    elif nm=='Berry Lane' or nm=='Market Place' and q%3 or q%4==0:shp=pool[pi%len(pool)];pi+=1
+    else:shp=None
+    fl=3 if (sd_//17)%9==0 and D_>7 else 2;terrace(x,z,nx,nz,uw,sd_,shp,fl,d=D_,ends=(j_==0,j_==n_-1));cnt['shop' if shp is not None else 'terrace']+=1
+print('real houses',real,dict(cnt),'shop fronts',len(shrun))
+cov={}
+for i_,c in edgeb.items():cov[E[i_]['n']]=cov.get(E[i_]['n'],0)+c
+tl=defaultdict(float)
+for e_,l_ in zip(E,lines):tl[e_['n']]+=l_.length
+hidden=stone_st|{'Higher Road','King Street','Calder Avenue','Parlick Avenue','Fairsnape Avenue','Dilworth Lane'}
+newest={n_ for n_ in tl if cov.get(n_,0)/(2*tl[n_])<.13};print('streets newer than the survey',sorted(newest))
 for pas in(0,1):
   for i in ordr:
     e,l=E[i],lines[i]
-    if e['c']=='V' or l.length<12:continue
+    if e['c']=='V' or l.length<12 or not e['urb']:continue
+    scan=e['n'] not in newest or e['n'] in hidden
+    if scan and e['n'] not in hidden:continue
     nm=e['n'];st='t' if nm in stone_st else('bung' if nm in bung else('new' if nm in newb else 'semi'))
     half=e['w']/2+2.0
     for sd in(1,-1):
@@ -408,8 +539,8 @@ for pas in(0,1):
                 wide=False;x,z=p.x+n_[0]*(half+sb),p.y+n_[1]*(half+sb)
                 if nm=='Derby Road' and not andDone and math.hypot(x-andT[0],z-andT[1])<17 and sd*d[1]>0:
                     wide=True;w=11.4
-                R_=rect(x,z,-n_[0],-n_[1],w,9.2)
-                if free(R_):
+                dt_=8.4 if scan else 9.2;R_=rect(x,z,-n_[0],-n_[1],w,dt_)
+                if free(R_) and (not scan or SV.built(x,z,-n_[0],-n_[1],w,dt_)):
                     shp=None;fl=2
                     if wide:shp=20;andDone=True;print('Andertons at',x,z)
                     elif berry and (nm=='Berry Lane' or random.random()<.45 or any(math.hypot(x-c[0],z-c[1])<30 for c in special.values())):
@@ -417,7 +548,7 @@ for pas in(0,1):
                             if math.hypot(x-c[0],z-c[1])<30:shp=k_;special.pop(k_);break
                         else:shp=pool[pi%len(pool)];pi+=1
                         fl=3 if random.random()<.22 else 2
-                    terrace(x,z,-n_[0],-n_[1],w,i*131+int(s*7),shp,fl,wide=wide);R_=R_.buffer(-.08);addp(R_);cnt['terrace']+=1
+                    terrace(x,z,-n_[0],-n_[1],w,i*131+int(s*7),shp,fl,wide=wide,d=dt_);R_=R_.buffer(-.08);addp(R_);cnt['terrace']+=1
                     if sb>1.5 and shp is None:
                         f=F(x,z,-n_[0],-n_[1],0,ck(x,z));G=lambda a,b_:(f.P(a,0,b_)[0],f.P(a,0,b_)[2]);fence(G(-w/2,sb-.2),G(w*.1,sb-.2),.8,'stone',(.9,.88,.84),t=.25);fence(G(w*.42,sb-.2),G(w/2,sb-.2),.8,'stone',(.9,.88,.84),t=.25)
                     s+=w+(0 if (int(s/52)%2==0 or berry) else .02);run+=1
@@ -427,12 +558,25 @@ for pas in(0,1):
                 w={'semi':6.6,'bung':10.5,'new':8.2}[sty];rr=random.Random(i*77+int(s));sb=5.4+(rr.random()*.8 if sty!='new' else rr.choice((0,.6,1.6)));dp=9.2
                 pw=(6.6+ (3.4 if run%2 else .05)) if sty=='semi' else w+2.2
                 x,z=p.x+n_[0]*(half+sb),p.y+n_[1]*(half+sb);R_=rect(x,z,-n_[0],-n_[1],w+.1,dp,fr=1.2)
-                if free(R_):
+                if free(R_) and (not scan or SV.built(x,z,-n_[0],-n_[1],w,8.)):
                     semi(x,z,-n_[0],-n_[1],sty,(i*50+(run//2)*2%50)if sty!='semi' else i*50+run//2%50,sb,w+2.2,w=w);addp(R_);cnt[sty]+=1;s+=pw;run+=1
                 else:s+=1.7;run+=run%2
     # end
   break
 print(dict(cnt),'shops',len(props['signs']),'left',special)
+SB_=[q[1:4:2] for q in props['signs']]
+if os.environ.get('DBG'):print(len(SB_))
+if os.environ.get('DBG'):
+    im=cv2.cvtColor(cv2.imread(SV.R+'lid.png',0),cv2.COLOR_GRAY2BGR);im=(im*.5).astype(np.uint8)+60
+    def dr(g,col,t=1):
+        for p in getattr(g,'geoms',[g]):
+            if p.geom_type=='Polygon':cv2.polylines(im,[np.stack(SV.w2s(*np.array(p.exterior.coords).T),1).round().astype(np.int32)],True,col,t)
+    im[bm>0]=(150,190,230);dr(corr,(60,60,60),1);
+    for t,_,_ in RECT:dr(RP(t),(0,0,255))
+    for p,_,_ in ODD:dr(p,(255,0,255),2)
+    for g in grid.values():
+        for p in g:dr(p,(0,200,0))
+    cv2.imwrite('/tmp/dbg.png',im);sys.exit()
 # ---------------- station, bandstand, war memorial, stone bridge, supermarket forecourts
 def small():
     x,z=w2(1137,1287);f=F(x,z,.6,-.8,h1(x,z),ck(x,z))
@@ -534,6 +678,7 @@ occ=unary_union([corr.buffer(2.5),water.buffer(6)]+[p.buffer(3) for k_ in Z for 
 EXT=1700
 def cut(l):
     g=l.difference(occ);return [q for q in getattr(g,'geoms',[g]) if q.geom_type=='LineString' and q.length>14]
+x_0,z_0=SV.s2w(20,20);x_1,z_1=SV.s2w(3820,3580);SURV=box(float(x_0),float(z_0),float(x_1),float(z_1))
 fl=[]
 for fam,(ang,sp) in enumerate(((.62,150),(2.2,190))):
     u=np.array([math.cos(ang),math.sin(ang)]);v=np.array([-u[1],u[0]])
@@ -543,6 +688,7 @@ for fam,(ang,sp) in enumerate(((.62,150),(2.2,190))):
         g=LineString(pts).intersection(box(-EXT,-EXT,EXT,EXT))
         for q in getattr(g,'geoms',[g]):
             if q.geom_type=='LineString':fl+=[(c,fam) for c in cut(q)]
+fl=[(g_,fam) for q,fam in fl for g in [q.difference(SURV)] for g_ in getattr(g,'geoms',[g]) if g_.length>14]
 for q,fam in fl:
     cs=list(q.segmentize(28).coords);ty=random.random()
     for a,b_ in zip(cs,cs[1:]):
@@ -551,8 +697,26 @@ for q,fam in fl:
         else:fence(a,b_,1.5,'hedge',(.85,.9,.8),t=1.1)
         if random.random()<.32:props['trees'].append([round(a[0],1),round(a[1],1),round(random.uniform(.8,1.35),2),random.randint(0,2)])
 bset=unary_union([p.buffer(1) for g in grid.values() for p in g]);shapely.prepare(bset)
+bm2=np.zeros_like(bm);rast(bm2,bset,1);wmk=np.zeros_like(bm);rast(wmk,water.buffer(3),1);urbz=np.zeros_like(bm)
+for k_ in('res','ret','com','ind','camp'):
+    for p in Z[k_]:rast(urbz,p.buffer(3),1)
+veg=SV.vegetation(np.maximum(bm2,wmk),rmask);ntr=0;HG_=SV.hedges(veg,1-urbz);rh=random.Random(5)
+for cs,wd in HG_:
+    if LineString(cs).length<9:continue
+    q=LineString(cs).difference(corr.buffer(.7)).difference(bset)
+    for g in getattr(q,'geoms',[q]):
+        if g.geom_type!='LineString' or g.length<4:continue
+        c_=list(g.segmentize(26).coords);wl=wd<.95 and rh.random()<.75
+        for a,b_ in zip(c_,c_[1:]):fence(a,b_,1.15 if wl else 1.55,'drystone' if wl else 'hedge',(1,1,1) if wl else (.85,.9,.8),t=.5 if wl else max(.8,min(1.6,wd*1.3)))
+cb6=corr.buffer(.6);shapely.prepare(cb6)
+for x,z,q in SV.trees(veg):
+    zn=zone(x,z)
+    if zn in('res','ret','com','ind') and q<1.9 and rh.random()<.6:continue
+    if (q<1.7 and rh.random()<.72) or (q>=2.6 and rh.random()<.5):continue
+    if not cb6.contains(Point(x,z)) and not bset.contains(Point(x,z)):props['trees'].append([round(x,1),round(z,1),round(min(1.5,max(.42,q/2.9)),2),rh.choice((0,0,0,1,1,1,1,2))]);ntr+=1
+print('real hedges and walls',len(HG_),'real trees',ntr)
 for e,l in zip(E,lines):   # roadside walls in the lanes
-    if e['urb'] or e['c']=='V':continue
+    if e['urb'] or e['c']=='V' or SURV.contains(l):continue
     for sd in(1,-1):
         g=l.offset_curve(sd*(e['w']/2+1.9)).difference(corr.buffer(.8)).difference(bset)
         for q in getattr(g,'geoms',[g]):
@@ -569,14 +733,6 @@ def scat(ps,den,smin,smax,ty=None):
             x,z=random.uniform(x0,x1),random.uniform(y0,y1);q=Point(x,z)
             if p.contains(q) and not corr.buffer(1.5).contains(q) and not bset.contains(q):props['trees'].append([round(x,1),round(z,1),round(random.uniform(smin,smax),2),random.randint(0,2) if ty is None else ty])
 corr1=corr
-scat(Z['wood'],.016,.8,1.5);scat(Z['park'],.0022,.8,1.4);scat(Z['cem'],.003,.8,1.3);scat(Z['rec'],.0005,.8,1.2);scat(Z['grass'],.003,.6,1.1);scat(Z['camp'],.0012,.7,1.2);scat(Z['sch'],.0008,.7,1.1)
-for p in Z['camp']:   # static caravans
-    x0,y0,x1,y1=p.bounds
-    for x in np.arange(x0,x1,16):
-        for z in np.arange(y0,y1,22):
-            a=.75;xx_,zz_=x+random.uniform(-2,2),z+random.uniform(-2,2);R_=rect(xx_,zz_,math.sin(a),math.cos(a),11,4)
-            if p.buffer(-4).contains(R_) and free(R_.buffer(2)):
-                addp(R_);y=float(hs([xx_],[zz_])[0])+.5;f=F(xx_,zz_,math.sin(a),math.cos(a),y,ck(xx_,zz_));c=random.choice([(.9,.88,.8),(.7,.78,.7),(.85,.85,.85)]);boxx(f,-5,5,-3.8,0,-1,2.4,'plain',c);gable(f,-5,5,-3.8,0,2.4,.6,'cladding',(.6,.6,.62),'plain',c,ov=.1);dec(f,-3,.8,2.4,1.2,0,L['win_wide']);dec(f,.4,0,.9,2,0,L['door'],(.9,.9,.9),em=0.);dec(f,3,.9,1.5,1,0,L['win_upvc'])
 # gravestones
 for p in Z['cem']:
     x0,y0,x1,y1=p.bounds
@@ -665,9 +821,9 @@ for w,lv in zip(Z['water'],lev):
 tr=np.array([[t[0],t[1]] for t in props['trees']]);hh=hs(tr[:,0],tr[:,1]);props['trees']=[[t[0],round(float(h_)-.1,2),t[1],t[2],t[3]] for t,h_ in zip(props['trees'],hh) if not corr.contains(Point(t[0],t[1]))]
 if props['park']:
     q=np.array(props['park']);hh=hs(q[:,0],q[:,1]);props['park']=[[a[0],round(float(h_),2),a[1],a[2]] for a,h_ in zip(props['park'],hh)]
-json.dump(dict(chunk=CH,chunks=idx,props=props,water=wo),open(OUT+'world.json','w'))
-# height field for gameplay (10 m)
-g=H[::2,::2].astype(np.float32);g.tofile(OUT+'height.bin');print('hf',g.shape,g.min(),g.max())
+json.dump(dict(chunk=CH,chunks=idx,props=props,water=wo),open(OUT+'world.json','w'),default=float)
+# height field for gameplay (5 m, same grid as the ground mesh)
+g=H.astype(np.float32);g.tofile(OUT+'height.bin');print('hf',g.shape,g.min(),g.max())
 for e in E:
     e['h']=[round(h1(*p)-RDR,2) for p in e['p']]
 json.dump(dict(nodes=[[a[0],round(h1(*a)-RDR,2),a[1]] for a in RD['nodes']],edges=[dict(n=e['n'],c=e['c'],w=e['w'],u=int(e['urb']),a=e['a'],b=e['b'],p=[c for (x,z),y in zip(e['p'],e['h']) for c in(x,y,z)]) for e in E]),open(OUT+'roads.json','w'))
@@ -694,4 +850,4 @@ cm=np.zeros_like(gm)
 for e,l in zip(E,lines):cv2.polylines(cm,[tf(l.coords)],False,255,int(round(e['w']+(5 if e['urb'] and e['c']!='V' else 1))))
 gm[cm>0]=0
 for p in getattr(bset,'geoms',[bset]):cv2.fillPoly(gm,[tf(p.exterior.coords)],0)
-cv2.imwrite(OUT+'ground.png',gm);print('ground mask',[(gm==i).mean().round(3) for i in range(3)])
+gm.tofile(OUT+'ground.bin');cv2.imwrite(OUT+'ground.png',gm);print('ground mask',[(gm==i).mean().round(3) for i in range(3)])

@@ -41,7 +41,7 @@ func start() -> void:
 		big("LTA", GOLD, 3.5, "Longridge, Lancashire"); G.toast.emit("Walk to the orange ring and talk to Our Kev", true)
 	if G.crashed_last():
 		G.crumb("reading report")
-		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  1.1.0 " + RenderingServer.get_current_rendering_method(), [])
+		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  1.2.0 " + RenderingServer.get_current_rendering_method(), [])
 		G.crumb("playing")
 func on_vehicle(_v: bool) -> void: touches.clear(); fire = false; move = Vector2.ZERO; steer = 0; gas = 0; brake = 0; hand = false; aim = false
 var subt := ""; var sub_t := 0.0; var hide_ui := false; var wheel := false; var wt := 0; var ws := ""; var vig: GradientTexture2D
@@ -338,7 +338,7 @@ func draw_map() -> void:
 	var pq := m2s(Vector2(G.player.global_position.x, G.player.global_position.z)); var t := PackedVector2Array(); for v in [Vector2(0, -18), Vector2(12, 13), Vector2(0, 6), Vector2(-12, 13)]: t.append(pq + v.rotated(-G.player.yaw) * S)
 	draw_colored_polygon(t, Color.WHITE); draw_rect(Rect2(0, 0, z.x, 58 * S), Color(0, 0, 0, .55)); txt("LONGRIDGE", Vector2(ins + 26 * S, 42 * S), 34, GOLD); txt("G  Tunnel garage     £  Export yard     K  Job     A  Andertons     !  Guns     S  Respray     C  Clothes     F  Food     Tap a road to set a route", Vector2(ins + 230 * S, 38 * S), 19, Color(.9, .9, .9), HORIZONTAL_ALIGNMENT_LEFT, font, z.x - 420 * S - ins)
 	txt("✕", Vector2(z.x - ins - 50 * S, 44 * S), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER); for q in [["+", 165], ["−", 65]]: var c := Vector2(z.x - ins - 60 * S, z.y - q[1] * S); draw_circle(c, 36 * S, Color(0, 0, 0, .6)); txt(q[0], c + Vector2(0, 14 * S), 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	txt("© OpenStreetMap contributors", Vector2(ins + 14 * S, z.y - 10 * S), 14, Color(1, 1, 1, .7), HORIZONTAL_ALIGNMENT_LEFT, font)
+	txt("© OpenStreetMap contributors · Contains OS data © Crown copyright and database right 2020 · © Environment Agency 2022 (OGL)", Vector2(ins + 14 * S, z.y - 10 * S), 14, Color(1, 1, 1, .7), HORIZONTAL_ALIGNMENT_LEFT, font)
 # ---- menus
 func close_menu() -> void: if menu_: menu_.queue_free(); menu_ = null
 func menu(title: String, sub: String, items: Array, back := Callable()) -> void:
