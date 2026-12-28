@@ -27,7 +27,7 @@ func play3d(n: String, at: Vector3, db := 0.0) -> void:
 func ui(n: String) -> void:
 	if not made or not s.has(n): return
 	ui_i = (ui_i + 1) % 5; uip[ui_i].stream = s[n]; uip[ui_i].volume_db = -6; uip[ui_i].play()
-func gun(w: String, at: Vector3) -> void: play3d(w, at, 2)
+func gun(w: String, at: Vector3) -> void: play3d(G.WEAPONS.get(w, {}).get("snd", w), at, 2)
 func radio() -> void: ui("radio")
 func skid(_c) -> void: skt = .15
 func start_radio() -> void: if made and station > 0: mus.stream = tracks[station]; mus.volume_db = linear_to_db(maxf(G.data.set.music, .001)) - 9; mus.play()

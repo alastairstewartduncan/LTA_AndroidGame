@@ -1,6 +1,6 @@
 extends Control
 var move := Vector2.ZERO; var look := Vector2.ZERO; var steer := 0.0; var gas := 0.0; var brake := 0.0
-var hand := false; var fire := false; var aim := false; var sprint := false; var jump := false; var horn := false; var use_hit := false
+var hand := false; var nos := false; var fire := false; var aim := false; var sprint := false; var jump := false; var horn := false; var use_hit := false
 var pain := 0.0; var hit := 0.0; var from_a := 0.0; var from_t := 0.0
 var touches := {}      # id -> {role, start, pos}
 var mt := {}
@@ -41,9 +41,9 @@ func start() -> void:
 		big("LTA", GOLD, 3.5, "Longridge, Lancashire"); G.toast.emit("Walk to the orange ring and talk to Our Kev", true)
 	if G.crashed_last():
 		G.crumb("reading report")
-		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  1.2.0 " + RenderingServer.get_current_rendering_method(), [])
+		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  1.3.0 " + RenderingServer.get_current_rendering_method(), [])
 		G.crumb("playing")
-func on_vehicle(_v: bool) -> void: touches.clear(); fire = false; move = Vector2.ZERO; steer = 0; gas = 0; brake = 0; hand = false; aim = false
+func on_vehicle(_v: bool) -> void: touches.clear(); fire = false; move = Vector2.ZERO; steer = 0; gas = 0; brake = 0; hand = false; nos = false; aim = false
 var subt := ""; var sub_t := 0.0; var hide_ui := false; var wheel := false; var wt := 0; var ws := ""; var vig: GradientTexture2D
 func sub(t: String) -> void: subt = t; sub_t = 2.0 + t.length() * .045
 func big(t: String, c: Color, d := 3.0, sub := "") -> void: bigt = {"t": t, "c": c, "d": d, "m": d, "s": sub}
@@ -60,7 +60,7 @@ func layout() -> void:
 	if car:
 		if int(G.data.set.steer) == 1: btns["left"] = [Vector2(ins + 120 * S, b - 130 * S), 82 * S, "◀"]; btns["right"] = [Vector2(ins + 310 * S, b - 130 * S), 82 * S, "▶"]
 		btns["gas"] = [Vector2(r - 110 * S, b - 150 * S), 84 * S, "GAS"]; btns["brake"] = [Vector2(r - 290 * S, b - 105 * S), 70 * S, "BRAKE"]; btns["hand"] = [Vector2(r - 270 * S, b - 265 * S), 50 * S, "DRIFT"]; btns["use"] = [Vector2(r - 80 * S, b - 330 * S), 50 * S, "EXIT"]
-		btns["fire"] = [Vector2(r - 390 * S, b - 225 * S), 46 * S, "FIRE" if G.player.weapon != "fists" else "HORN"]; btns["cam"] = [Vector2(r - 190 * S, b - 370 * S), 34 * S, "CAM"]; btns["radio"] = [Vector2(r - 280 * S, b - 385 * S), 34 * S, "♫"]
+		btns["fire"] = [Vector2(r - 390 * S, b - 225 * S), 46 * S, "FIRE" if G.player.weapon != "fists" else "HORN"]; btns["nos"] = [Vector2(r - 170 * S, b - 268 * S), 40 * S, "NOS"]; btns["cam"] = [Vector2(r - 190 * S, b - 370 * S), 34 * S, "CAM"]; btns["radio"] = [Vector2(r - 280 * S, b - 385 * S), 34 * S, "♫"]
 		if ctx != "": btns["ctx"] = [Vector2(z.x / 2, b - 170 * S), 62 * S, ctx]
 	else:
 		btns["fire"] = [Vector2(r - 120 * S, b - 175 * S), 80 * S, "FIRE" if G.player.weapon != "fists" else "PUNCH"]; btns["aim"] = [Vector2(r - 285 * S, b - 235 * S), 48 * S, "AIM"]; btns["jump"] = [Vector2(r - 255 * S, b - 95 * S), 54 * S, "JUMP"]; btns["sprint"] = [Vector2(r - 385 * S, b - 95 * S), 48 * S, "RUN"]
@@ -102,6 +102,7 @@ func press(r: String) -> void:
 			elif G.player.car and G.garage.context() == "GARAGE": G.garage.enter(G.garage.nearest_door())
 			elif G.player.car and G.garage.inside: G.garage.leave(G.player.car)
 			elif G.player.car and G.life.can_sell(): G.life.interact()
+			elif G.player.car and G.camp.ctx() != "": G.camp.interact()
 			else: G.player.use()
 		"phone": G.life.phone()
 		"cam": G.player.cam_mode = (G.player.cam_mode + 1) % 3
@@ -125,6 +126,7 @@ func keys(e: InputEventKey) -> void:
 			KEY_SPACE:
 				if G.player.car: hand = true
 				else: jump = true
+			KEY_G: if not G.player.car: aim = not aim
 			KEY_Q: G.player.next_weapon()
 			KEY_P: G.life.phone()
 			KEY_ESCAPE: toggle_pause()
@@ -145,7 +147,7 @@ func _process(dt: float) -> void:
 		var dv: Vector2 = hw[0].p - hw[0].s; if wheel and dv.length() > 26 * S: var ks: Array = G.WEAPONS.keys(); ws = ks[posmod(roundi((dv.angle() + PI / 2) / TAU * ks.size()), ks.size())]
 	elif wheel: wheel = false; if Engine.time_scale == .22: Engine.time_scale = 1.0
 	# analogue inputs
-	var kb := Vector2(Input.get_axis("ui_left", "ui_right") + float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))); move = kb.limit_length(1); var st := kb.x; gas = maxf(-kb.y, 0); brake = maxf(kb.y, 0); var hb := Input.is_key_pressed(KEY_SPACE)
+	var kb := Vector2(Input.get_axis("ui_left", "ui_right") + float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))); move = kb.limit_length(1); var st := kb.x; gas = maxf(-kb.y, 0); brake = maxf(kb.y, 0); var hb := Input.is_key_pressed(KEY_SPACE); var nb := Input.is_key_pressed(KEY_N)
 	if Input.is_key_pressed(KEY_SHIFT): sprint = true
 	elif not touches.values().any(func(t): return t.r == "sprint"): sprint = false
 	for t in touches.values():
@@ -158,8 +160,9 @@ func _process(dt: float) -> void:
 			"gas": gas = 1
 			"brake": brake = 1
 			"hand": hb = true
+			"nos": nb = true; gas = 1
 	if car and int(G.data.set.steer) == 2: var a := Input.get_accelerometer(); if a.length() > 1: st = clampf(a.x / 4.2, -1, 1) if absf(a.x) > .35 else 0.0
-	steer = move_toward(steer, clampf(st, -1, 1), dt * (5.5 if absf(st) > absf(steer) else 9.0)); hand = hb; hit = maxf(0, hit - dt); pain = maxf(0, pain - dt * .45); from_t = maxf(0, from_t - dt)
+	steer = move_toward(steer, clampf(st, -1, 1), dt * (5.5 if absf(st) > absf(steer) else 9.0)); hand = hb; nos = nb; hit = maxf(0, hit - dt); pain = maxf(0, pain - dt * .45); from_t = maxf(0, from_t - dt)
 	for t in toasts: t[1] -= dt
 	toasts = toasts.filter(func(t): return t[1] > 0)
 	for q in pops: q[1] -= dt
@@ -203,8 +206,11 @@ func _draw() -> void:
 	for q in pops: txt("+£%d" % q[0], Vector2(r - 200 * S, (44 - (1.5 - q[1]) * 18) * S), 28, Color(.7, 1, .7, q[1]), HORIZONTAL_ALIGNMENT_RIGHT)
 	draw_btns()
 	if car:
-		var mph := int(car.linear_velocity.length() * 2.237); txt(str(mph), Vector2(cx + 30 * S, z.y - 34 * S), 62, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT); txt("MPH", Vector2(cx + 38 * S, z.y - 36 * S), 20, Color(.8, .8, .8), HORIZONTAL_ALIGNMENT_LEFT, font); draw_rect(Rect2(cx - 80 * S, z.y - 22 * S, 170 * S, 5 * S), Color(0, 0, 0, .45)); draw_rect(Rect2(cx - 80 * S, z.y - 22 * S, 170 * S * car.rpm, 5 * S), GOLD if car.rpm < .88 else Color(1, .25, .15)); txt("R" if car.fv < -.5 else str(car.gear), Vector2(cx - 98 * S, z.y - 34 * S), 34, Color(.85, .85, .85), HORIZONTAL_ALIGNMENT_CENTER)
+		var mph := int(car.linear_velocity.length() * 2.237); txt(str(mph), Vector2(cx + 30 * S, z.y - 34 * S), 62, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT); txt("MPH", Vector2(cx + 38 * S, z.y - 36 * S), 20, Color(.8, .8, .8), HORIZONTAL_ALIGNMENT_LEFT, font); draw_rect(Rect2(cx - 80 * S, z.y - 22 * S, 170 * S, 5 * S), Color(0, 0, 0, .45)); draw_rect(Rect2(cx - 80 * S, z.y - 22 * S, 170 * S * car.rpm, 5 * S), GOLD if car.rpm < .88 else Color(1, .25, .15)); draw_rect(Rect2(cx - 80 * S, z.y - 14 * S, 170 * S, 4 * S), Color(0, 0, 0, .45)); draw_rect(Rect2(cx - 80 * S, z.y - 14 * S, 170 * S * car.nos, 4 * S), Color(.25, .65, 1)); txt("R" if car.fv < -.5 else str(car.gear), Vector2(cx - 98 * S, z.y - 34 * S), 34, Color(.85, .85, .85), HORIZONTAL_ALIGNMENT_CENTER)
 		if car.hp < 600: txt("DAMAGE %d%%" % int(clampf(100 - car.hp / 10, 0, 100)), Vector2(cx, z.y - 100 * S), 18, Color(1, .4, .25), HORIZONTAL_ALIGNMENT_CENTER)
+	elif P.scoped(): # down the scope
+		var c := z / 2; var rr := z.y * .47; draw_rect(Rect2(0, 0, c.x - rr, z.y), Color.BLACK); draw_rect(Rect2(c.x + rr, 0, c.x - rr, z.y), Color.BLACK); draw_arc(c, rr * 1.21, 0, TAU, 72, Color.BLACK, rr * .42); draw_arc(c, rr, 0, TAU, 72, Color(.05, .05, .05), 5 * S, true)
+		var col := Color(1, .15, .1) if P.find_target(P.wp().rng, .012) else Color(.02, .02, .02); draw_line(c - Vector2(rr, 0), c - Vector2(14 * S, 0), col, 2 * S); draw_line(c + Vector2(14 * S, 0), c + Vector2(rr, 0), col, 2 * S); draw_line(c + Vector2(0, 14 * S), c + Vector2(0, rr), col, 2 * S); draw_circle(c, 2.4 * S, col); for i in 4: draw_line(c + Vector2(-7, 40 * (i + 1)) * S, c + Vector2(7, 40 * (i + 1)) * S, col, 2 * S)
 	elif P.weapon != "fists" and not G.garage.inside:
 		var c := z / 2; var sp = (9 + P.cd * 40) * S; var col := Color(1, .25, .2) if P.find_target(P.wp().rng, .16) else Color(1, 1, 1, .8)
 		if P.aim_t > 0 or aim: for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]: draw_line(c + d * sp, c + d * (sp + 9 * S), col, 2.4 * S)
@@ -223,7 +229,7 @@ func _draw() -> void:
 	if wheel: draw_wheel()
 	draw_fade()
 func draw_wheel() -> void:
-	var c := size / 2; var ks: Array = G.WEAPONS.keys(); draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, .38)); var R := 190 * S; var k0: String = ws if ws != "" else G.player.weapon
+	var c := size / 2; var ks: Array = G.WEAPONS.keys(); draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, .38)); var R := 218 * S; var k0: String = ws if ws != "" else G.player.weapon
 	for i in ks.size():
 		var a0 := TAU * (i - .5) / ks.size() - PI / 2 + .02; var a1 := a0 + TAU / ks.size() - .04; var pg := PackedVector2Array(); for j in 13: pg.append(c + Vector2.RIGHT.rotated(lerpf(a0, a1, j / 12.0)) * R * 1.35)
 		for j in 13: pg.append(c + Vector2.RIGHT.rotated(lerpf(a1, a0, j / 12.0)) * R * .52)
@@ -259,6 +265,14 @@ func wicon(c: Vector2, w: String, l: Color) -> void:
 		"pistol": R.call(-20, -14, 38, 10); R.call(8, -5, 10, 19)
 		"smg": R.call(-22, -14, 42, 12); R.call(6, -3, 9, 15); R.call(-10, -3, 7, 21)
 		"shotgun": R.call(-32, -10, 46, 5); R.call(-32, -4, 30, 4); R.call(12, -10, 20, 11)
+		"revolver": R.call(-26, -13, 30, 7); R.call(-2, -15, 14, 15); R.call(10, -6, 10, 21)
+		"mpistol": R.call(-20, -14, 36, 11); R.call(-2, -3, 9, 25); R.call(16, -12, 12, 4)
+		"autoshot": R.call(-34, -12, 28, 6); R.call(-12, -14, 28, 12); draw_circle(c + Vector2(-2, 6) * S, 10 * S, l); R.call(16, -11, 18, 13)
+		"lmg": R.call(-36, -11, 26, 5); R.call(-14, -14, 32, 13); R.call(-9, -1, 17, 15); R.call(18, -11, 17, 14); R.call(-30, -6, 4, 16)
+		"minigun": R.call(-36, -14, 34, 4); R.call(-36, -8, 34, 4); R.call(-36, -2, 34, 4); R.call(-4, -17, 24, 23); R.call(4, 6, 16, 12)
+		"sniper": R.call(-38, -5, 34, 4); R.call(-8, -7, 24, 8); R.call(-8, -16, 22, 6); R.call(16, -6, 20, 13)
+		"grenade": draw_circle(c + Vector2(0, 4) * S, 14 * S, l); R.call(-5, -18, 10, 9); R.call(4, -17, 12, 4)
+		"rpg": R.call(-26, -9, 56, 9); R.call(-38, -12, 14, 15); R.call(24, -12, 10, 15); R.call(0, 0, 7, 15)
 		"rifle": R.call(-34, -9, 24, 4); R.call(-12, -13, 28, 11); R.call(-4, -3, 8, 17); R.call(14, -10, 18, 13)
 func draw_mini(a: float) -> void:
 	var c := mm.position + mm.size / 2; var R := mm.size.x / 2 * .95; var zoom: float = zoom_; var k := mm.size.x / (2800.0 * zoom * 2); var p: Vector3 = G.player.global_position
@@ -279,7 +293,7 @@ func draw_mini(a: float) -> void:
 	blip.call(G.life.yard, Color(.2, 1, .75), 7, false, "£")
 	if G.life.heli.on: blip.call(G.life.heli.global_position, Color(.3, .55, 1), 8, true, "H")
 	for o in G.life.rivals: if is_instance_valid(o): blip.call(o.global_position, Color(1, .35, .7), 6, true)
-	for s in G.missions.shops: blip.call(s.p, {"guns": Color(1, .3, .25), "spray": Color(.75, .45, 1), "pies": Color(1, .55, .5)}.get(s.t, Color(.5, .95, .55)), 6.5, false, {"guns": "!", "spray": "S", "pies": "A"}.get(s.t, ""))
+	for s in G.missions.shops: blip.call(s.p, {"guns": Color(1, .3, .25), "crate": Color(1, .3, .25), "spray": Color(.75, .45, 1), "pies": Color(1, .55, .5)}.get(s.t, Color(.5, .95, .55)), 6.5, false, {"guns": "!", "crate": "!", "spray": "S", "pies": "A"}.get(s.t, ""))
 	if G.missions.starts.visible: blip.call(G.missions.starts.position, Color(1, .5, .15), 9, true, "K")
 	if G.missions.has_tgt: blip.call(G.missions.tgt, GOLD, 8, true)
 	if G.missions.has_way: blip.call(G.missions.waypoint, Color(.8, .4, 1), 8, true)
@@ -331,14 +345,14 @@ func draw_map() -> void:
 	var bl := func(p: Vector3, col: Color, t: String): var q := m2s(Vector2(p.x, p.z)); draw_circle(q, 13 * S, Color(0, 0, 0, .85)); draw_circle(q, 11 * S, col); txt(t, q + Vector2(0, 7 * S), 18, Color.BLACK, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 2: bl.call(G.garage.door_pos(i), Color(.3, .75, 1), "G")
 	bl.call(G.life.yard, Color(.2, 1, .75), "£")
-	for s in G.missions.shops: bl.call(s.p, {"guns": Color(1, .3, .25), "spray": Color(.75, .45, 1), "pies": Color(1, .55, .5)}.get(s.t, Color(.5, .95, .55)), {"guns": "!", "spray": "S", "pies": "A", "clothes": "C"}.get(s.t, "F"))
+	for s in G.missions.shops: bl.call(s.p, {"guns": Color(1, .3, .25), "crate": Color(1, .3, .25), "spray": Color(.75, .45, 1), "pies": Color(1, .55, .5)}.get(s.t, Color(.5, .95, .55)), {"guns": "!", "crate": "!", "spray": "S", "pies": "A", "clothes": "C"}.get(s.t, "F"))
 	if G.missions.starts.visible: bl.call(G.missions.starts.position, Color(1, .5, .15), "K")
 	if G.missions.has_tgt: bl.call(G.missions.tgt, GOLD, "X")
 	if G.missions.has_way: bl.call(G.missions.waypoint, Color(.8, .4, 1), "")
 	var pq := m2s(Vector2(G.player.global_position.x, G.player.global_position.z)); var t := PackedVector2Array(); for v in [Vector2(0, -18), Vector2(12, 13), Vector2(0, 6), Vector2(-12, 13)]: t.append(pq + v.rotated(-G.player.yaw) * S)
 	draw_colored_polygon(t, Color.WHITE); draw_rect(Rect2(0, 0, z.x, 58 * S), Color(0, 0, 0, .55)); txt("LONGRIDGE", Vector2(ins + 26 * S, 42 * S), 34, GOLD); txt("G  Tunnel garage     £  Export yard     K  Job     A  Andertons     !  Guns     S  Respray     C  Clothes     F  Food     Tap a road to set a route", Vector2(ins + 230 * S, 38 * S), 19, Color(.9, .9, .9), HORIZONTAL_ALIGNMENT_LEFT, font, z.x - 420 * S - ins)
 	txt("✕", Vector2(z.x - ins - 50 * S, 44 * S), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER); for q in [["+", 165], ["−", 65]]: var c := Vector2(z.x - ins - 60 * S, z.y - q[1] * S); draw_circle(c, 36 * S, Color(0, 0, 0, .6)); txt(q[0], c + Vector2(0, 14 * S), 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	txt("© OpenStreetMap contributors · Contains OS data © Crown copyright and database right 2020 · © Environment Agency 2022 (OGL)", Vector2(ins + 14 * S, z.y - 10 * S), 14, Color(1, 1, 1, .7), HORIZONTAL_ALIGNMENT_LEFT, font)
+	txt("© OpenStreetMap contributors · Contains OS data © Crown copyright and database right 2020 · © Environment Agency 2022 (OGL) · People: MakeHuman (CC0)", Vector2(ins + 14 * S, z.y - 10 * S), 14, Color(1, 1, 1, .7), HORIZONTAL_ALIGNMENT_LEFT, font)
 # ---- menus
 func close_menu() -> void: if menu_: menu_.queue_free(); menu_ = null
 func menu(title: String, sub: String, items: Array, back := Callable()) -> void:
@@ -370,7 +384,7 @@ func show_settings() -> void:
 	var st: Dictionary = G.data.stats
 	menu("PAUSED", "%d cars nicked   ·   %.1f km driven   ·   mission %d of 8" % [st.stolen, st.km, mini(int(G.data.mission) + 1, 8)], [
 		{"t": "RESUME", "s": "", "f": func(): toggle_pause()}, {"t": "MAP", "s": "", "f": func(): close_menu(); pause_.queue_free(); pause_ = null; get_tree().paused = false; open_map()},
-		{"t": "GRAPHICS", "s": ["LOW", "MEDIUM", "HIGH", "ULTRA"][int(s.gfx)], "f": func(): cyc.call("gfx", 4)}, {"t": "STEERING", "s": ["STICK", "BUTTONS", "TILT"][int(s.steer)], "f": func(): cyc.call("steer", 3)},
+		{"t": "GRAPHICS", "s": ["LOW", "MEDIUM", "HIGH", "ULTRA"][int(s.gfx)], "f": func(): cyc.call("gfx", 4)}, {"t": "TRAFFIC AND PEOPLE", "s": ["QUIET", "BUSY", "PACKED"][int(s.get("busy", 1))], "f": func(): s.busy = (int(s.get("busy", 1)) + 1) % 3; show_settings()}, {"t": "STEERING", "s": ["STICK", "BUTTONS", "TILT"][int(s.steer)], "f": func(): cyc.call("steer", 3)},
 		{"t": "LOOK SPEED", "s": "%.1f" % s.sens, "f": func(): s.sens = fmod(s.sens + .25 - .5, 2.0) + .5; show_settings()}, {"t": "SOUND", "s": "%d%%" % int(s.vol * 100), "f": func(): s.vol = 0.0 if s.vol >= 1 else s.vol + .25; G.main.apply_gfx(); show_settings()}, {"t": "RADIO VOLUME", "s": "%d%%" % int(s.music * 100), "f": func(): s.music = 0.0 if s.music >= 1 else s.music + .2; show_settings()},
 		{"t": "VIBRATION", "s": "ON" if s.get("vib", false) else "OFF", "f": func(): s.vib = not s.get("vib", false); show_settings()}, {"t": "SKIP TIME", "s": "+3 hours", "f": func(): G.hour = fmod(G.hour + 3, 24); G.world.sky_t = 0}, {"t": "CHANGE WEATHER", "s": "", "f": func(): G.world.wx = -1}, {"t": "ABANDON MISSION", "s": "", "f": func(): G.missions.fail("Couldn't be bothered"); toggle_pause()}, {"t": "START AGAIN", "s": "Wipes your save", "f": func(): wipe()}])
-func wipe() -> void: menu("START AGAIN?", "Every car, every pound, gone.", [{"t": "YES, WIPE IT", "s": "", "f": func(): DirAccess.remove_absolute("user://save.json"); G.data.money = 750; G.data.owned = []; G.data.mission = 0; G.data.weapons = {"fists": 1}; G.save_game(); get_tree().paused = false; get_tree().quit()}], show_settings)
+func wipe() -> void: menu("START AGAIN?", "Every car, every pound, gone.", [{"t": "YES, WIPE IT", "s": "", "f": func(): DirAccess.remove_absolute("user://save.json"); G.data.money = 750; G.data.owned = []; G.data.mission = 0; G.data.weapons = {"fists": 1, "pistol": 72, "smg": 180, "shotgun": 24}; G.save_game(); get_tree().paused = false; get_tree().quit()}], show_settings)

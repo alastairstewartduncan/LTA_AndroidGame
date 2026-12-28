@@ -1,7 +1,7 @@
 """Synthesise every sound effect and three original radio loops -> 16 bit mono PCM for the engine to wrap."""
 import numpy as np,os,json
 from scipy.signal import lfilter,butter
-SR=22050;OUT='/home/claude/dl/snd/';os.makedirs(OUT,exist_ok=True);r=np.random.RandomState(3);pi2=2*np.pi
+SR=22050;OUT='/home/claude/kd/snd/';os.makedirs(OUT,exist_ok=True);r=np.random.RandomState(3);pi2=2*np.pi
 T=lambda d:np.arange(int(d*SR))/SR
 def nz(d,lo,hi,dec=0,amp=1.):
     x=r.uniform(-1,1,int(d*SR));b,a=butter(2,[max(lo,20)/(SR/2),min(hi,SR/2*.98)/(SR/2)],'band');y=lfilter(b,a,x);y/=np.abs(y).max()+1e-9;return y*np.exp(-dec*T(d))*amp
@@ -66,6 +66,15 @@ def song(k):
     o[:SR*3]+=o[n:n+SR*3];o=o[:n];return np.tanh(o*1.25)*.8
 for k in(1,2,3):L[f'song{k}']=song(k)
 t=T(2.);ph=(t*13)%1;L['heli']=np.tanh((np.exp(-ph*9)*np.sin(pi2*62*t)*1.5+loop(nz(2.12,120,900,0,.8))[:len(t)]*(.35+.65*np.exp(-ph*5))+.10*np.sin(pi2*640*t)))*.7   # 13 blade slaps a second over turbine wash
+# lake: a splash, lapping water and the Moot Hall bell
+y=mix(nz(.9,250,5200,5.5,.9),nz(.5,90,600,8,.7));b_=np.zeros(int(.95*SR))
+for i_ in range(26):
+    f_=r.uniform(420,1500);d_=r.uniform(.03,.07);t_=T(d_);k_=np.sin(pi2*(f_*t_+f_*2.2*t_**2/d_))*np.exp(-t_/d_*4)*.22;a_=int(r.uniform(.12,.8)*SR);b_[a_:a_+len(k_)]+=k_
+S['splash']=mix(y,b_)
+t=T(6.);env=.35+.65*np.clip(np.sin(pi2*t/3.)*.6+np.sin(pi2*t/2.+1)*.4,0,1)**1.5;L['lap']=loop(nz(6.12,180,1600,0,.8)[:int(6.12*SR)]*np.r_[env,env[:int(6.12*SR)-len(env)]])*.55
+t=T(3.2);S['bell']=sum(a*np.sin(pi2*f*t)*np.exp(-d*t) for f,a,d in((440,.5,1.1),(881,.32,1.6),(1052,.26,2.1),(1330,.16,2.8),(220,.35,.8),(1770,.10,4)))
+r=np.random.RandomState(77)
+S['revolver']=mix(nz(.55,180,8500,11,1.),sweep(170,38,.28,13)*1.);S['sniper']=mix(nz(1.3,120,9000,5.5,1.),sweep(130,30,.4,9),nz(1.3,100,700,3.2,.45));S['lmg']=mix(nz(.35,180,8000,18,.95),sweep(140,45,.2,18)*.9);S['minigun']=mix(nz(.13,300,9000,34,.8),sweep(180,70,.09,40)*.6);S['rpg']=mix(nz(1.1,200,5000,3.2,.9)*np.minimum(T(1.1)*18,1),sweep(90,45,.4,7)*.8)
 idx={}
 for d,lp in((S,0),(L,1)):
     for n,y in d.items():

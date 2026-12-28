@@ -13,18 +13,19 @@ func _ready() -> void:
 	G.main = self; process_mode = Node.PROCESS_MODE_PAUSABLE
 	var cl := CanvasLayer.new(); add_child(cl); G.hud = preload("res://scripts/hud.gd").new(); cl.add_child(G.hud); G.hud.loading(0.02); await get_tree().process_frame; await get_tree().process_frame
 	G.load_data(); G.hud.loading(.1); await get_tree().process_frame
+	G.spots = {"lon": [Vector3(-330, 0, -178), -2.1], "park": [Vector3(692, 0, -676), PI / 2]}
 	G.world = preload("res://scripts/world.gd").new(); add_child(G.world); G.world.setup_env(); await G.world.load_world(func(p): G.hud.loading(p))
 	G.hour = float(G.data.set.get("hour", 10.5)); fx_setup(); apply_gfx()
 	G.garage = preload("res://scripts/garage.gd").new(); add_child(G.garage)
 	G.missions = preload("res://scripts/missions.gd").new()
-	G.player = preload("res://scripts/player.gd").new(); add_child(G.player); var a = G.garage.door_pos() if G.data.mission > 0 else Vector3(-330, 0, -178); G.player.teleport(a); G.player.yaw = -2.1
-	add_child(G.missions); G.traffic = preload("res://scripts/traffic.gd").new(); add_child(G.traffic); G.life = preload("res://scripts/life.gd").new(); add_child(G.life); apply_gfx()
+	G.player = preload("res://scripts/player.gd").new(); add_child(G.player); G.player.teleport(G.spots.lon[0] + Vector3(-1.5, 0, 2.6)); G.player.yaw = -2.1
+	add_child(G.missions); G.traffic = preload("res://scripts/traffic.gd").new(); add_child(G.traffic); G.life = preload("res://scripts/life.gd").new(); add_child(G.life); G.camp = preload("res://scripts/camp.gd").new(); add_child(G.camp); apply_gfx()
 	started = true; G.hud.start(); G.crumb("playing")
-	if "--test" in OS.get_cmdline_user_args(): add_child(load("res://tools/autotest.gd").new())
+	if "--test" in OS.get_cmdline_user_args(): add_child(load("res://tools/autotest.gd" if not OS.get_cmdline_user_args()[-1] in ["handling", "tow", "guns", "busy", "hgv", "ghost", "folk", "lift", "bar", "pix", "pix2", "pix3"] else "res://tools/ltest.gd").new())
 func apply_gfx() -> void:
 	sc3 = 0; var g := int(G.data.set.gfx); var vp := get_viewport(); vp.scaling_3d_scale = [.6, .75, .9, 1.0][g]; vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR; vp.msaa_3d = Viewport.MSAA_DISABLED if g == 0 else Viewport.MSAA_2X if g < 3 else Viewport.MSAA_4X
-	G.world.sun.shadow_enabled = g > 0; G.world.sun.directional_shadow_max_distance = [40, 70, 110, 150][g]; G.world.env.glow_enabled = g > 0; RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][g], true)
-	if G.traffic: G.traffic.max_cars = [8, 11, 14, 18][g]; G.traffic.max_peds = [10, 15, 22, 30][g]
+	G.world.sun.shadow_enabled = g > 0; G.world.sun.directional_shadow_max_distance = [40, 70, 110, 150][g]; G.world.env.glow_enabled = g > 0; RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][g]); RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][g], true)
+	if G.traffic: G.traffic.max_cars = [16, 26, 32, 40][g]; G.traffic.max_peds = [24, 40, 54, 70][g]
 	Engine.max_fps = 60; AudioServer.set_bus_volume_db(0, linear_to_db(maxf(G.data.set.vol, .001)))
 var ft := 0.0; var fc := 0; var sc3 := 0.0
 func auto_res(dt: float) -> void: # hold a smooth frame rate by nudging the 3D resolution
@@ -32,6 +33,7 @@ func auto_res(dt: float) -> void: # hold a smooth frame rate by nudging the 3D r
 	if ft < 1.5: return
 	var fps := fc / ft; ft = 0; fc = 0; var top: float = [.6, .75, .9, 1.0][int(G.data.set.gfx)]
 	if sc3 <= 0: sc3 = top
+	if G.traffic: G.traffic.thin = clampf(G.traffic.thin - .12 if fps < 27 else (G.traffic.thin + .04 if fps > 46 else G.traffic.thin), .4, 1.0)
 	sc3 = clampf(sc3 - .06 if fps < 42 else (sc3 + .03 if fps > 56 else sc3), .45, top); get_viewport().scaling_3d_scale = sc3
 func _process(dt: float) -> void:
 	if not started: return
@@ -39,6 +41,9 @@ func _process(dt: float) -> void:
 	if Engine.get_process_frames() % 15 == 0: var r := G.nearest_road(G.player.global_position, 0); offroad = r.d > (G.edges[r.e].w / 2 + 3 if r.e >= 0 else 0.0)
 	smoke_tick(); flash.light_energy = move_toward(flash.light_energy, 0, dt * 60)
 	for t in tr: if t.visible: t.set_meta("t", t.get_meta("t") - dt); if t.get_meta("t") < 0: t.visible = false
+	for c in guns.duplicate():
+		if not is_instance_valid(c): guns.erase(c); continue
+		c.rotation.y += dt * 2; if c.global_position.distance_to(G.player.global_position) < 1.8: var w: String = c.get_meta("w"); var n: int = G.WEAPONS[w].mag * 2; G.data.weapons[w] = int(G.data.weapons.get(w, 0)) + n; G.toast.emit("%s  +%d" % [G.WEAPONS[w].n, n], false); Sfx.ui("reload"); guns.erase(c); c.queue_free()
 	for c in cash.duplicate():
 		if not is_instance_valid(c): cash.erase(c); continue
 		c.rotation.y += dt * 2; if c.global_position.distance_to(G.player.global_position) < 1.7: G.pay(c.get_meta("n"), ""); G.hud.money_pop(c.get_meta("n")); Sfx.ui("cash"); cash.erase(c); c.queue_free()
@@ -106,6 +111,12 @@ func blast(at: Vector3, r: float, d: float, src) -> void:
 	for p in get_tree().get_nodes_in_group("peds"): var q: Vector3 = p.global_position - at; if q.length() < r: p.knock(q.normalized() * 11 + Vector3.UP * 5, d * (1 - q.length() / r), true)
 	for c in get_tree().get_nodes_in_group("cars"): var q: Vector3 = c.global_position - at; if c != src and q.length() < r: c.freeze = false; c.apply_central_impulse((q.normalized() + Vector3.UP * .6) * c.mass * 6 * (1 - q.length() / r)); c.hurt(d * 5 * (1 - q.length() / r), null)
 	var q: Vector3 = G.player.global_position - at; if q.length() < r and G.player.car == null: G.player.knock(q.normalized() * 9, d * .7 * (1 - q.length() / r))
+var guns: Array = []
+func drop_gun(at: Vector3, w: String) -> void:
+	var m := MeshInstance3D.new(); m.mesh = load("res://scripts/person.gd").gun_mesh(w); m.scale = Vector3.ONE * 1.25; m.set_meta("w", w); add_child(m); m.global_position = at + Vector3.UP * .4; m.rotation.z = .5; guns.append(m); if guns.size() > 12: guns[0].queue_free(); guns.pop_front()
+func wash(at: Vector3, big: bool) -> void: tyi = (tyi + 1) % 8; var p: CPUParticles3D = tyres[tyi]; p.global_position = at; p.scale_amount_max = 2.0 if big else 1.0; p.restart()
+func splash(at: Vector3) -> void:
+	for i in 3: fxi = (fxi + 1) % 10; wash(at + Vector3(randf_range(-1, 1), .3, randf_range(-1, 1)), true)
 func drop_cash(at: Vector3, n: int) -> void:
 	var m := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3(.24, .06, .13); var mt := StandardMaterial3D.new(); mt.albedo_color = Color(.55, .35, .6); mt.emission_enabled = true; mt.emission = Color(.3, .15, .35); b.material = mt; m.mesh = b; m.set_meta("n", n); add_child(m); m.global_position = at + Vector3.UP * .35; cash.append(m); if cash.size() > 12: cash[0].queue_free(); cash.pop_front()
 func _notification(w: int) -> void:

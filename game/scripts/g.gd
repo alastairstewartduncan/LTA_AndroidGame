@@ -17,7 +17,7 @@ var hud: Control
 var traffic: Node
 var missions: Node
 var garage: Node3D
-var life: Node3D
+var camp: Node3D; var life: Node3D
 var cars: Dictionary = {}
 var people: Dictionary = {}
 var clips := {}
@@ -30,25 +30,53 @@ var last_seen := Vector3.ZERO
 var seen_t := 0.0
 var shots := 0
 var data := {
-	"money": 750, "hp": 100.0, "armor": 0.0, "weapons": {"fists": 1}, "mission": 0, "owned": [], "stats": {"stolen": 0, "km": 0.0, "kills": 0, "nicked": 0, "floored": 0}, "best": {}, "who": 0, "outfit": 0, "pos2": [-512.0, -262.0], "export": [],
+	"money": 750, "hp": 100.0, "armor": 0.0, "weapons": {"fists": 1, "pistol": 72, "smg": 180, "shotgun": 24}, "mission": 0, "owned": [], "stats": {"stolen": 0, "km": 0.0, "kills": 0, "nicked": 0, "floored": 0}, "best": {}, "who": 0, "outfit": 0, "pos2": [-512.0, -262.0], "export": [],
 	"set": {"steer": 0, "gfx": 1, "sens": 1.0, "vol": 1.0, "music": 0.6, "invert": false, "hour": 10.5}
 }
 const FLEET := {
-	"supermini": ["Pendle Pixie 1.0", 1800, 62, 1020, 1.0], "hothatch": ["Calder RS-T", 16500, 205, 1350, 1.22], "saloon": ["Bowland Executive", 9200, 135, 1480, 1.05],
-	"estate": ["Trough Tourer", 7400, 125, 1540, 1.02], "suv": ["Beacon Crossover", 21000, 150, 1780, 1.02], "fellranger": ["Fellranger 110", 28500, 130, 1950, 1.05],
-	"coupe": ["Ribble GT", 46000, 330, 1520, 1.32], "supercar": ["Parlick V10", 185000, 470, 1380, 1.55], "classicmini": ["Goosnargh Mini", 12500, 58, 690, 1.18],
-	"roadster": ["Hodder E-Series '64", 72000, 200, 1180, 1.10], "muscle": ["Jeffrey Hill 427", 54000, 345, 1680, 1.08], "van": ["Shay Lane Transporter", 6800, 105, 2050, .95],
-	"pickup": ["Alston Hauler", 18500, 140, 2020, 1.0], "police": ["Constabulary Interceptor", 60000, 235, 1650, 1.28], "taxi": ["Longridge Cabs Saloon", 5200, 118, 1500, 1.02], "bus": ["The Number 1 Bus", 32000, 190, 7800, .92]
+	"supermini": ["Pendle Pixie 1.0", 1800, 95, 1020, 1.0], "hothatch": ["Calder RS-T", 16500, 340, 1350, 1.22], "saloon": ["Bowland Executive", 9200, 210, 1480, 1.05],
+	"estate": ["Trough Tourer", 7400, 200, 1540, 1.02], "suv": ["Beacon Crossover", 21000, 240, 1780, 1.02], "fellranger": ["Fellranger 110", 28500, 215, 1950, 1.05],
+	"coupe": ["Ribble GT", 46000, 580, 1520, 1.32], "supercar": ["Parlick V10", 185000, 930, 1380, 1.55], "classicmini": ["Goosnargh Mini", 12500, 112, 690, 1.18],
+	"roadster": ["Hodder E-Series '64", 72000, 340, 1180, 1.10], "muscle": ["Jeffrey Hill 427", 54000, 680, 1680, 1.08], "van": ["Shay Lane Transporter", 6800, 155, 2050, .95],
+	"pickup": ["Alston Hauler", 18500, 235, 2020, 1.0], "police": ["Constabulary Interceptor", 60000, 520, 1650, 1.28], "taxi": ["Longridge Cabs Saloon", 5200, 185, 1500, 1.02], "bus": ["The Number 1 Bus", 32000, 250, 7800, .92],
+	"hyper": ["Pendle W16", 1450000, 1750, 1720, 1.72], "lm": ["Bleasdale LM24", 980000, 1280, 1040, 1.95], "volt": ["Jeffrey Hill E2", 1200000, 2100, 1980, 1.70],
+	"lorry": ["Ribble Box Lorry", 34000, 300, 7400, .95], "tractor": ["Whitewell Tractor Unit", 62000, 540, 7600, .98], "semi": ["Curtainside Trailer", 18000, 1, 5400, 1.0],
+	"campervan": ["Hodder Surfer", 24000, 155, 2180, .98], "motorhome": ["Bowland Roamer", 46000, 185, 3300, .95], "caravan": ["Fell Wanderer Caravan", 14000, 1, 1250, 1.0], "caravan2": ["Chipping 2 Caravan", 6500, 1, 880, 1.0]
 }
 const PAINTS := [Color(.55,.03,.03), Color(.02,.05,.20), Color(.03,.03,.035), Color(.80,.80,.80), Color(.35,.37,.40), Color(.02,.16,.08), Color(.75,.35,.02), Color(.05,.25,.42), Color(.85,.70,.08), Color(.22,.02,.12), Color(.62,.60,.52), Color(.10,.10,.12), Color(.18,.45,.50), Color(.75,.05,.30), Color(.30,.55,.08), Color(.25,.13,.45)]
+const TOWED := ["caravan", "caravan2", "semi"]
+const HGV := ["lorry", "tractor", "bus", "semi"]
+const PUSH := {"hyper": 13.5, "lm": 13.0, "volt": 15.5, "supercar": 11.0, "coupe": 9.6, "muscle": 9.6, "police": 9.0, "hothatch": 8.6, "roadster": 8.4}   # hardest shove off the line, m/s2
+const BOATS := []
+const SAILS := []
+var spots := {}                # where you start, and the holiday park
+func area(_p: Vector3) -> String: return "lon"
+func water_y(_x: float, _z: float) -> float: return -999.0 # the reservoirs are fenced off
 const WHO := [["DANNY", "m1"], ["SHAZ", "f1"]]
 const WEAPONS := {
 	"fists": {"n": "Fists", "dmg": 22.0, "rate": .55, "rng": 1.7, "mag": 0, "spread": 0.0, "pel": 1, "price": 0},
 	"pistol": {"n": "Pistol", "dmg": 26.0, "rate": .24, "rng": 90.0, "mag": 12, "spread": .012, "pel": 1, "price": 400, "ammo": 60},
+	"revolver": {"n": "Heavy Revolver", "dmg": 78.0, "rate": .52, "rng": 110.0, "mag": 6, "spread": .008, "pel": 1, "price": 1200, "ammo": 80, "kick": .08},
+	"mpistol": {"n": "Machine Pistol", "dmg": 15.0, "rate": .055, "rng": 55.0, "mag": 32, "spread": .05, "pel": 1, "price": 1300, "ammo": 60, "snd": "smg"},
 	"smg": {"n": "SMG", "dmg": 17.0, "rate": .085, "rng": 75.0, "mag": 30, "spread": .035, "pel": 1, "price": 1500, "ammo": 60},
-	"shotgun": {"n": "Shotgun", "dmg": 15.0, "rate": .85, "rng": 32.0, "mag": 6, "spread": .075, "pel": 9, "price": 1100, "ammo": 100},
-	"rifle": {"n": "Rifle", "dmg": 34.0, "rate": .11, "rng": 160.0, "mag": 30, "spread": .016, "pel": 1, "price": 3800, "ammo": 120}
+	"shotgun": {"n": "Shotgun", "dmg": 15.0, "rate": .85, "rng": 32.0, "mag": 6, "spread": .075, "pel": 9, "price": 1100, "ammo": 100, "kick": .09},
+	"autoshot": {"n": "Auto Shotgun", "dmg": 12.0, "rate": .26, "rng": 34.0, "mag": 20, "spread": .085, "pel": 8, "price": 5200, "ammo": 180, "kick": .07, "snd": "shotgun"},
+	"rifle": {"n": "Assault Rifle", "dmg": 34.0, "rate": .11, "rng": 160.0, "mag": 30, "spread": .016, "pel": 1, "price": 3800, "ammo": 120},
+	"lmg": {"n": "Light Machine Gun", "dmg": 38.0, "rate": .085, "rng": 170.0, "mag": 100, "spread": .024, "pel": 1, "price": 8500, "ammo": 300},
+	"minigun": {"n": "Minigun", "dmg": 30.0, "rate": .034, "rng": 170.0, "mag": 400, "spread": .030, "pel": 1, "price": 24000, "ammo": 900, "kick": .028},
+	"sniper": {"n": "Sniper Rifle", "dmg": 210.0, "rate": 1.15, "rng": 480.0, "mag": 5, "spread": .0004, "pel": 1, "price": 7500, "ammo": 200, "kick": .10},
+	"grenade": {"n": "Grenades", "dmg": 0.0, "rate": .9, "rng": 60.0, "mag": 1, "spread": 0.0, "pel": 0, "price": 600, "ammo": 300, "pack": 6, "proj": 1, "reload": .9},
+	"rpg": {"n": "Rocket Launcher", "dmg": 0.0, "rate": 1.4, "rng": 300.0, "mag": 1, "spread": 0.0, "pel": 0, "price": 16000, "ammo": 1500, "pack": 4, "proj": 2, "kick": .12, "reload": 1.6}
 }
+const ONEHAND := ["pistol", "revolver", "mpistol", "grenade"]
+const CRATE := {"pistol": 120, "revolver": 60, "mpistol": 320, "smg": 300, "shotgun": 60, "autoshot": 120, "rifle": 300, "lmg": 400, "minigun": 1200, "sniper": 40, "grenade": 12, "rpg": 8}
+var cars_f := -1; var cars_l: Array = []; var peds_f := -1; var peds_l: Array = []   # the traffic looks round itself hundreds of times a second: one list a frame, not hundreds
+func all_cars() -> Array:
+	var f := Engine.get_physics_frames() * 100003 + Engine.get_process_frames(); if f != cars_f: cars_f = f; cars_l = get_tree().get_nodes_in_group("cars")
+	return cars_l
+func all_peds() -> Array:
+	var f := Engine.get_physics_frames() * 100003 + Engine.get_process_frames(); if f != peds_f: peds_f = f; peds_l = get_tree().get_nodes_in_group("peds")
+	return peds_l
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_game()
@@ -130,14 +158,15 @@ func load_data() -> void:
 		clips[c] = {"f": fr, "hy": d.hy, "dur": d.dur, "speed": d.speed, "loop": d.loop}
 	var sm := func(n: String) -> ShaderMaterial:
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % n); return m
-	for n in ["town", "water", "leaf", "paint", "trim", "glass", "person", "hills"]: mats[n] = sm.call(n)
+	for n in ["town", "water", "leaf", "paint", "trim", "wheel", "glass", "person", "hills"]: mats[n] = sm.call(n)
 	for t in [["alb", "alb"], ["nra", "nra"]]:
 		var im: Array[Image] = []; im.assign(load("res://data/%s.res" % t[0]).get_meta("imgs"))
 		var ta := Texture2DArray.new(); ta.create_from_images(im); mats.town.set_shader_parameter(t[1], ta)
 	mats.leaf.set_shader_parameter("tex", load("res://data/leaf.res"))
 	for n in cars.cars: meshes[n] = load("res://data/cars/%s.res" % n)
 	for n in cars.wheels: meshes["wheel_" + n] = load("res://data/cars/wheel_%s.res" % n)
-	for n in people.people: meshes["p_" + n] = load("res://data/people/%s.res" % n)
+	for n in people.people: meshes["p_" + n] = load("res://data/people/%s.res" % n); meshes["q_" + n] = load("res://data/people/%s_far.res" % n)
+	var pa: Array[Image] = []; pa.assign(load("res://data/people/atlas.res").get_meta("imgs")); var pt := Texture2DArray.new(); pt.create_from_images(pa); mats.person.set_shader_parameter("atlas", pt)
 func height(x: float, z: float) -> float:
 	var fx := clampf((x + HM) / HS, 0, hn - 1.001); var fz := clampf((z + HM) / HS, 0, hn - 1.001); var i := int(fx); var j := int(fz); fx -= i; fz -= j
 	return lerpf(lerpf(hf[j * hn + i], hf[j * hn + i + 1], fx), lerpf(hf[(j + 1) * hn + i], hf[(j + 1) * hn + i + 1], fx), fz)
@@ -160,23 +189,37 @@ func nearest_road(p: Vector3, r := 1) -> Dictionary: # {e, d, pos, dir, s}
 	return best
 func route(a: Vector3, b: Vector3) -> PackedVector3Array:
 	var ra := nearest_road(a, 3); var rb := nearest_road(b, 3); var o := PackedVector3Array()
+	if ra.e < 0: ra = nearest_road(a, 30)
+	if rb.e < 0: rb = nearest_road(b, 30)
 	if ra.e < 0 or rb.e < 0: return o
+	if ra.e == rb.e: # along the one road
+		o = part(ra, edges[ra.e].b) if ra.s < rb.s else part(ra, edges[ra.e].a); var q := PackedVector3Array(); var far := absf(ra.s - rb.s); var run := 0.0
+		for i in o.size():
+			if i > 0: run += Vector2(o[i].x - o[i - 1].x, o[i].z - o[i - 1].z).length()
+			if run >= far: break
+			q.append(o[i])
+		q.append(rb.pos); return q
 	var best: PackedInt64Array; var bl := 1e12
 	for na in [edges[ra.e].a, edges[ra.e].b]:
 		for nb in [edges[rb.e].a, edges[rb.e].b]:
-			var ids := astar.get_id_path(na, nb); var l := a.distance_to(nodes[na]) + b.distance_to(nodes[nb])
+			var ids := astar.get_id_path(na, nb); var l: float = (ra.s if na == edges[ra.e].a else edges[ra.e].l - ra.s) + (rb.s if nb == edges[rb.e].a else edges[rb.e].l - rb.s)
 			for i in ids.size() - 1: l += edge_between(ids[i], ids[i + 1]).l
 			if ids.size() > 0 and l < bl: bl = l; best = ids
-	o.append(ra.pos)
-	if ra.e != rb.e:
-		for i in best.size():
-			if i < best.size() - 1:
-				var e := edge_between(best[i], best[i + 1]); var p: PackedVector3Array = e.p.duplicate()
-				if e.a != best[i]: p.reverse()
-				o.append_array(p)
-			elif best.size() == 1: o.append(nodes[best[0]])
-	o.append(rb.pos)
+	if best.is_empty(): o.append(ra.pos); o.append(rb.pos); return o
+	o = part(ra, best[0])
+	for i in best.size() - 1:
+		var e := edge_between(best[i], best[i + 1]); var p: PackedVector3Array = e.p.duplicate()
+		if e.a != best[i]: p.reverse()
+		o.append_array(p)
+	var tail := part(rb, best[best.size() - 1]); tail.reverse(); o.append_array(tail)
 	return o
+func part(r: Dictionary, node: int) -> PackedVector3Array: # from a spot on a road to one of that road's ends, keeping to the road
+	var e: Dictionary = edges[r.e]; var o := PackedVector3Array([r.pos]); var s := 0.0; var keep := PackedVector3Array()
+	for i in e.p.size():
+		if i > 0: s += Vector2(e.p[i].x - e.p[i - 1].x, e.p[i].z - e.p[i - 1].z).length()
+		if (s > r.s + .3) if node == e.b else (s < r.s - .3): keep.append(e.p[i])
+	if node != e.b: keep.reverse()
+	o.append_array(keep); return o
 func edge_between(a: int, b: int) -> Dictionary:
 	var r := {"l": 0.0, "p": PackedVector3Array(), "a": a}; var bl := 1e9
 	for k in adj[a]:
@@ -194,6 +237,7 @@ func load_game() -> void:
 			for k in d:
 				if k in ["set", "stats"] and d[k] is Dictionary: data[k].merge(d[k], true)
 				elif data.has(k): data[k] = d[k]
+	if data.weapons.size() < 2: data.weapons = {"fists": 1, "pistol": 72, "smg": 180, "shotgun": 24} # nobody starts with bare fists any more
 func pay(n: int, why := "") -> void:
 	data.money = maxi(0, int(data.money) + n)
 	if why != "": toast.emit("%s£%d  %s" % ["+" if n >= 0 else "-", absi(n), why], false)

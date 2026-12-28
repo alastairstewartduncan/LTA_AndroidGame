@@ -65,7 +65,7 @@ func cull_off() -> Shader:
 	return _co
 func bay(i: int) -> Transform3D: var sx := -1.0 if i % 2 == 0 else 1.0; return Transform3D(Basis(Vector3.UP, PI / 2 * sx), Vector3(sx * (W - 3.6), Y + .02, LEN / 2 - 10 - (i / 2) * STEP))
 func spawn(i: int) -> RigidBody3D:
-	var d: Dictionary = G.data.owned[i]; var c := preload("res://scripts/car.gd").make(d.k); c.up = d.up; c.garage_id = i; G.main.add_child(c); c.recolor(Color(d.c[0], d.c[1], d.c[2]), d.c[3]); c.mesh.set_instance_shader_parameter("dirt", 0.0); c.set_meta("mine", true); return c
+	var d: Dictionary = G.data.owned[i]; var c = preload("res://scripts/car.gd").make(d.k); c.up = d.up; c.garage_id = i; G.main.add_child(c); c.recolor(Color(d.c[0], d.c[1], d.c[2]), d.c[3]); c.mesh.set_instance_shader_parameter("dirt", 0.0); c.set_meta("mine", true); return c
 func nearest_door() -> int:
 	for i in 2: var p: Vector3 = G.player.global_position; if Vector2(p.x - doors[i].x, p.z - doors[i].y).length() < 8.0: return i
 	return -1
@@ -87,7 +87,8 @@ func interact() -> bool:
 	return false
 func enter(d: int) -> void:
 	if G.wanted >= 1: G.toast.emit("Lose the law first", false); return
-	came = d; await G.hud.fade(1); var c: RigidBody3D = G.player.car; var idx := -1
+	came = d; await G.hud.fade(1); var c: RigidBody3D = G.player.car; if c: c.drop_tow()
+	var idx := -1
 	if c:
 		if c.mission_tag != "" and G.missions.on_garage(c): pass
 		if c.garage_id >= 0: idx = c.garage_id
@@ -135,12 +136,13 @@ func wheels(c: RigidBody3D, d: Dictionary) -> void:
 func showroom() -> void:
 	var it := []
 	for k in G.FLEET:
+		if k in G.BOATS or k in G.TOWED: continue
 		var f: Array = G.FLEET[k]; it.append({"t": f[0], "s": "£%s   %d bhp" % [comma(f[1]), f[2]], "f": func(): show_car(k)})
 	G.hud.menu("SHOWROOM", "Every motor in Longridge, delivered to your bay", it)
 func comma(n: int) -> String: var s := str(n); return s if n < 1000 else s.substr(0, s.length() - 3) + "," + s.substr(s.length() - 3)
 func show_car(k: String) -> void:
 	if preview: preview.queue_free()
-	var c := preload("res://scripts/car.gd").make(k, randi() % 16); preview = c; G.main.add_child(c); c.remove_from_group("cars"); c.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; c.freeze = true; c.collision_layer = 0; c.mesh.set_instance_shader_parameter("dirt", 0.0); c.global_position = turn.global_position; var f: Array = G.FLEET[k]
+	var c = preload("res://scripts/car.gd").make(k, randi() % 16); preview = c; G.main.add_child(c); c.remove_from_group("cars"); c.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; c.freeze = true; c.collision_layer = 0; c.mesh.set_instance_shader_parameter("dirt", 0.0); c.global_position = turn.global_position; var f: Array = G.FLEET[k]
 	G.player.global_position = Vector3(4.6, Y + .1, -LEN / 2 + 14.5); G.player.yaw = .68; G.player.pit = -.12
 	G.hud.menu(f[0], "%d bhp   ·   %d kg   ·   grip %.2f" % [f[2], f[3], f[4]], [{"t": "BUY", "s": "£" + comma(f[1]), "f": func():
 		if G.data.owned.size() >= BAYS * 2: G.toast.emit("No free bays", false); return

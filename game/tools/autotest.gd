@@ -10,6 +10,7 @@ func auto(c, goal: Vector3, secs: float, vmax: float) -> void: # autopilot throu
 		await get_tree().physics_frame; t += 1 / 60.0; c.ahead(24); var e: float = c.follow(1 / 60.0, 6 + absf(c.fv) * .5); h.set_process(false); h.steer = clampf(-e * 2, -1, 1); h.gas = 1.0 if c.fv < vmax * (1 - clampf(absf(e) * 1.5, 0, .7)) else 0.0; h.brake = 1.0 if c.fv > vmax * (1 - clampf(absf(e) * 1.5, 0, .7)) + 3 else 0.0; top = maxf(top, c.fv); h.touches = {}
 	h.gas = 0; h.brake = 0; h.steer = 0; h.set_process(true); print("contacts ", c.get_colliding_bodies(), " comp ", c.comp, " dodge ", c.dodge, " thr ", c.thr, " brk ", c.brk, " hand ", c.hand); print("AUTO end ", c.global_position, " top ", top * 2.237, " mph hp ", c.hp, " up ", c.global_basis.y.y)
 func _ready() -> void:
+	if get_tree().root.has_meta("noauto"): return
 	var a := OS.get_cmdline_user_args(); var P = G.player; seed(5); await wait(1.5); var only := a[a.size() - 1]
 	if only == "phys":
 		var sp := P.get_world_3d().direct_space_state

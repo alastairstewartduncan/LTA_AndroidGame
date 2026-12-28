@@ -39,7 +39,17 @@ func _ready() -> void:
 	var types := {"GRITSTONE GUNS": "guns", "SPRAY IT AGAIN SAM": "spray", "ANDERTONS BUTCHERS": "pies", "NOWT TO WEAR": "clothes", "THE CODFATHER": "food", "BUTTY CALL": "food", "PIE EYED": "food", "THE GRILL SERGEANT": "food", "COD ALMIGHTY": "food", "CHIPPING FORECAST": "food", "OLD STATION TEAS": "food"}
 	var seen := {}
 	for s in G.main.get_meta("signs"): if types.has(s[0]) and not seen.has(s[0]): seen[s[0]] = 1; var p := Vector3(s[1], s[2], s[3]); shops.append({"n": s[0], "t": types[s[0]], "p": p}); G.missions_marker(G.main, p, {"guns": Color(1, .15, .1), "spray": Color(.6, .2, 1), "clothes": Color(1, .3, .7)}.get(types[s[0]], Color(.2, 1, .4)), 1.1 if types[s[0]] != "spray" else 2.4)
+	for ar in G.spots: crate(ar)
 	place()
+func crate(ar: String) -> void: # a crate of guns by every start
+	var h: Vector3 = G.spots[ar][0]; var a: float = G.spots[ar][1]; var f := Vector3(-sin(a), 0, -cos(a)); var p := h + f * 5.0 + Vector3(-f.z, 0, f.x) * 2.2; p.y = G.height(p.x, p.z); shops.append({"n": "GUN CRATE", "t": "crate", "p": p}); var lb := Label3D.new(); lb.text = "GUNS"; lb.font_size = 96; lb.pixel_size = .0042; lb.outline_size = 22; lb.modulate = Color(1, .32, .2); lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; lb.visibility_range_end = 90; G.main.add_child(lb); lb.position = p + Vector3.UP * 1.75
+	var o := Node3D.new(); G.main.add_child(o); o.position = p; o.rotation.y = a + PI + .5; var w := StandardMaterial3D.new(); w.albedo_color = Color(.16, .19, .10); w.roughness = .85; var k := StandardMaterial3D.new(); k.albedo_color = Color(.05, .05, .05); k.roughness = .6
+	for q in [[Vector3(0, .26, 0), Vector3(1.5, .5, .75), w], [Vector3(0, .82, .52), Vector3(1.5, .72, .06), w], [Vector3(0, .515, 0), Vector3(1.38, .02, .63), k], [Vector3(-.5, .26, 0), Vector3(.07, .54, .79), k], [Vector3(.5, .26, 0), Vector3(.07, .54, .79), k]]: var m := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = q[1]; m.mesh = b; m.material_override = q[2]; m.position = q[0]; m.visibility_range_end = 120; o.add_child(m)
+	var i := 0; for g in ["rifle", "sniper", "lmg", "rpg"]: var m := MeshInstance3D.new(); m.mesh = load("res://scripts/person.gd").gun_mesh(g); m.position = Vector3(.18, .60 + .01 * i, -.22 + i * .15); m.rotation = Vector3(0, PI / 2 + .08 * i, PI / 2); m.scale = Vector3.ONE * .86; m.visibility_range_end = 60; o.add_child(m); i += 1
+func arm() -> void:
+	for w in G.CRATE: G.data.weapons[w] = maxi(int(G.data.weapons.get(w, 0)), G.CRATE[w])
+	if G.player.weapon == "fists": G.player.weapon = "rifle"
+	G.player.body.set_weapon(G.player.weapon); Sfx.ui("reload"); G.data.armor = 100.0; G.save_game(); G.hud.big("TOOLED UP", Color(1, .3, .2), 2.0, "Every gun, full ammo, body armour. Hold the gun button for the wheel")
 func cur() -> Dictionary: return story[int(G.data.mission)] if G.data.mission < story.size() else {}
 func place() -> void:
 	var c := cur(); starts.visible = not c.is_empty() and act.is_empty(); if c.is_empty(): return
@@ -52,12 +62,13 @@ func context() -> String:
 		for s in shops: if s.t == "spray" and near(s.p, 8): return "RESPRAY"
 		return ""
 	if starts.visible and near(starts.position, 3): return "TALK"
-	for s in shops: if near(s.p, 3.2) and s.t != "spray": return {"guns": "BUY GUNS", "pies": "ANDERTONS", "clothes": "CLOTHES", "food": "EAT"}[s.t]
+	for s in shops: if near(s.p, 3.2) and s.t != "spray": return {"crate": "TAKE GUNS", "guns": "BUY GUNS", "pies": "ANDERTONS", "clothes": "CLOTHES", "food": "EAT"}[s.t]
 	return ""
 func near(p: Vector3, d: float) -> bool: return Vector2(p.x - G.player.global_position.x, p.z - G.player.global_position.z).length() < d and absf(G.player.global_position.y - p.y) < 6
 func interact() -> bool:
 	if G.garage.inside: return false
 	if starts.visible and near(starts.position, 3): talk(); return true
+	for s in shops: if near(s.p, 3.2) and s.t == "crate": arm(); return true
 	for s in shops: if near(s.p, 3.2) and s.t != "spray": shop(s); return true
 	return false
 func respray() -> bool:
@@ -72,7 +83,7 @@ func shop(s: Dictionary) -> void:
 	match s.t:
 		"guns":
 			for w in G.WEAPONS: if w != "fists":
-				var d: Dictionary = G.WEAPONS[w]; var own: bool = G.data.weapons.has(w); var pr: int = d.ammo if own else d.price; var am: int = d.mag * (3 if own else 4)
+				var d: Dictionary = G.WEAPONS[w]; var own: bool = G.data.weapons.has(w); var pr: int = d.ammo if own else d.price; var am: int = d.get("pack", d.mag * (3 if own else 4))
 				it.append({"t": d.n.to_upper(), "s": ("%d rounds  £%d" if own else "%d rounds incl.  £%d") % [am, pr], "f": func(): if G.garage.buy(pr): G.data.weapons[w] = int(G.data.weapons.get(w, 0)) + am; G.player.weapon = w; G.player.body.set_weapon(w); shop(s)})
 			it.append({"t": "BODY ARMOUR", "s": "£600", "f": func(): if G.data.armor < 100 and G.garage.buy(600): G.data.armor = 100.0})
 		"pies":
@@ -94,12 +105,17 @@ func pies() -> void:
 	for i in 4: pts.append(G.nodes[randi() % G.nodes.size()])
 	act = {"n": "PIE RUN", "steps": [{"t": "steal", "k": "van", "at": m(894, 1170), "txt": "Get in the Andertons van", "legal": true}, {"t": "race", "pts": pts, "time": 330, "txt": "Deliver the pies", "drop": true}], "pay": 600, "side": true}; step = -1; next()
 func road_at(p: Vector3) -> Vector3: var r := G.nearest_road(p, 4); return Vector3(r.pos.x, G.height(r.pos.x, r.pos.z), r.pos.z)
+func tow_ok() -> bool: # is what we came for still on the back?
+	if not ob.get("tow"): return true
+	var c = G.player.car; if c == null or c.tow == null or not is_instance_valid(c.tow): return false
+	var v = c.tow; v.unhitch(); v.queue_free(); return true
 func set_t(p: Vector3, on := true) -> void: has_tgt = on; tgt = Vector3(p.x, G.height(p.x, p.z), p.z); marker.position = tgt; marker.visible = on; rt = 0
 func next() -> void:
 	step += 1
 	if step >= act.steps.size(): done(); return
 	ob = act.steps[step].duplicate(true); left = -1; set_t(Vector3.ZERO, false); if ob.has("heat"): G.crime(ob.heat, G.player.global_position)
 	match ob.t:
+		"tow": set_t(ob.at)
 		"goto": set_t(road_at(ob.at))
 		"steal":
 			var r := G.nearest_road(ob.at, 3); var n := Vector3(-r.dir.z, 0, r.dir.x); var p: Vector3 = r.pos + n * (G.edges[r.e].w / 2 - 1.0); tcar = load("res://scripts/car.gd").make(ob.k, {"hothatch": 1, "roadster": 0, "supercar": 6}.get(ob.k, 3)); tcar.mission_tag = "t"; G.main.add_child(tcar); tcar.global_transform = Transform3D(Basis.looking_at(-r.dir, Vector3.UP), Vector3(p.x, G.height(p.x, p.z) + .15, p.z))
@@ -142,7 +158,8 @@ func _process(dt: float) -> void:
 	if not act.is_empty() and ob.has("t"):
 		var p: Vector3 = G.player.global_position; var d := Vector2(p.x - tgt.x, p.z - tgt.z).length()
 		match ob.t:
-			"goto": if d < 9 and (not ob.has("car") or G.player.car) and (not ob.get("slow") or G.player.velocity.length() < 3): next()
+			"goto": if d < 9 and (not ob.has("car") or G.player.car) and (not ob.get("slow") or G.player.velocity.length() < 3.5) and tow_ok(): next()
+			"tow": if G.player.car and G.player.car.tow: next()
 			"race":
 				left -= dt; if d < (11 if G.player.car else 4) and (not ob.get("slow") or G.player.velocity.length() < 3):
 					ob.i += 1; Sfx.ui("cash"); if ob.get("drop"): G.toast.emit(["Ta, love!", "Still warm! Smashing.", "Ooh, steak and kidney.", "You've saved us tea."][ob.i % 4], false)

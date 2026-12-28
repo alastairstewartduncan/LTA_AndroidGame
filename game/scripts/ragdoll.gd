@@ -6,7 +6,7 @@ const LINKS := [[1, 2], [11, 2], [12, 2], [11, 3], [3, 4], [12, 5], [5, 6], [13,
 var p: PackedVector3Array = []; var o: PackedVector3Array = []; var links: Array = []; var rest: Array = []; var t := 0.0; var acc := 0.0; var fl := 0.0; var fn := Vector3.UP; var tick := 0; var calm := 0.0
 var space: PhysicsDirectSpaceState3D; var who; var rb: Basis; var kick := 0.0
 func start(pr, vel: Vector3, spin := 1.0) -> void:
-	who = pr; space = pr.get_world_3d().direct_space_state; var sk: Skeleton3D = pr.sk; var J: Array = G.people.people[pr.kind].joints; var j := func(i: int) -> Vector3: return Vector3(J[i][0], J[i][1], J[i][2])
+	who = pr; space = pr.get_world_3d().direct_space_state; var sk: Skeleton3D = pr.sk; var J: Array = G.people.people[pr.vn].joints; var j := func(i: int) -> Vector3: return Vector3(J[i][0], J[i][1], J[i][2])
 	for i in PB.size():
 		var w := sk.global_transform * sk.get_bone_global_pose(PB[i]).origin; if i == 2: w += Vector3.UP * .1
 		p.append(w); var r := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spin; o.append(w - (vel * (1.0 + (w.y - pr.global_position.y - .9) * .25) + r) / 60.0); rest.append(j.call(PB[i]) + (Vector3.UP * .1 if i == 2 else Vector3.ZERO))

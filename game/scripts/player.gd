@@ -26,17 +26,18 @@ var kn := 0.0
 var regen := 0.0
 var last_safe := Vector3.ZERO
 var immune := 0.0
-var swim := 0.0
+var swim := 0.0; var last_v := 0.0; var emote := ""; var drunk := 0.0
 func _ready() -> void:
 	collision_layer = 8; collision_mask = 3 | 16; floor_max_angle = .95; floor_snap_length = .4; var c := CollisionShape3D.new(); var s := CapsuleShape3D.new(); s.radius = .32; s.height = 1.78; c.shape = s; c.position.y = .9; add_child(c); c.name = "cs"
-	body = preload("res://scripts/person.gd").new(); body.kind = G.WHO[int(G.data.get("who", 0))][1]; body.rag_owner = self; add_child(body); skin()
+	body = preload("res://scripts/person.gd").new(); body.kind = G.WHO[int(G.data.get("who", 0))][1] + "a"; body.rag_owner = self; add_child(body); skin()
 	cam.top_level = true; cam.far = 9000; cam.near = .12; cam.fov = 68; add_child(cam); cam.current = true; hp = G.data.hp if G.data.hp > 10 else 100.0
 	spot.light_color = Color(1, .95, .85); spot.light_energy = 0; spot.spot_range = 60; spot.spot_angle = 34; spot.spot_attenuation = .9; spot.shadow_enabled = false; add_child(spot); spot.top_level = true
 	if G.data.weapons.size() > 1: weapon = G.data.weapons.keys()[-1]; body.set_weapon(weapon)
 func set_who(i: int) -> void:
-	G.data.who = i; body.queue_free(); body = load("res://scripts/person.gd").new(); body.kind = G.WHO[i][1]; body.rag_owner = self; add_child(body); skin(); body.set_weapon(weapon)
+	G.data.who = i; body.queue_free(); body = load("res://scripts/person.gd").new(); body.kind = G.WHO[i][1] + "a"; body.rag_owner = self; add_child(body); skin(); body.set_weapon(weapon)
 func skin() -> void:
-	var o: int = int(G.data.get("outfit", 0)); body.mi.set_instance_shader_parameter("shirt", [Color(.30, .21, .12) if int(G.data.get("who", 0)) == 0 else Color(.38, .08, .14), Color(.42, .07, .08), Color(.15, .24, .15), Color(.50, .48, .42), Color(.07, .16, .34)][o % 5]); body.mi.set_instance_shader_parameter("trou", [Color(.09, .125, .22), Color(.05, .05, .055), Color(.2, .17, .12)][o % 3]); body.mi.set_instance_shader_parameter("shoe", Color(.30, .29, .28)); body.mi.set_instance_shader_parameter("hair", Color(.12, .075, .045)); body.mi.set_instance_shader_parameter("style", [0., 1., 3., 0., 0.][o % 5])
+	var o: int = int(G.data.get("outfit", 0)); var j: bool = int(G.data.get("who", 0)) == 0; var s := func(n: String, v: Variant): body.mi.set_instance_shader_parameter(n, v)
+	s.call("shirt", [Color(.5, .5, .5) if j else Color(.20, .03, .05), Color(.62, .22, .18), Color(.22, .52, .26), Color(.95, .88, .74) * .6, Color(.12, .28, .60)][o % 5]); s.call("trou", [Color(.62, .64, .72), Color(.34, .34, .37), Color(.9, .76, .6)][o % 3]); s.call("shoe", Color(1, 1, 1)); s.call("hair", Color(.85, .8, .78) if j else Color(1, 1, 1)); s.call("skin", Color(1, 1, 1)); s.call("style", 0.0); s.call("seed", .37)
 func shake(v: float) -> void: shk = maxf(shk, v)
 func _physics_process(dt: float) -> void:
 	immune -= dt
@@ -46,6 +47,7 @@ func _physics_process(dt: float) -> void:
 		return
 	if tw_t < 1.0: glide(dt); return
 	if car: drive(dt); return
+	if swim_tick(dt): return
 	var h = G.hud; var mv: Vector2 = h.move; var dir := Vector3(mv.x, 0, mv.y).rotated(Vector3.UP, yaw); var m := minf(mv.length(), 1.0)
 	aim_t -= dt; brandish = maxf(0, brandish - dt); var aim: bool = aim_t > 0 or h.aim; sprint = h.sprint and stam > .05 and m > .5 and not aim; stam = clampf(stam + (dt * .16 if not sprint else -dt * .075), 0, 1)
 	var sp := (6.4 if sprint else (3.9 if m > .62 else 1.75)) * (m if m > .62 else (1.0 if m > .12 else 0.0)); if aim: sp = minf(sp, 2.2)
@@ -60,17 +62,30 @@ func _physics_process(dt: float) -> void:
 	var gy := G.height(position.x, position.z); if not G.garage.inside and position.y < gy - 6: position.y = gy + 1.5; velocity = Vector3.ZERO
 	if aim: body.rotation.y = lerp_angle(body.rotation.y, yaw, dt * 14)
 	elif hv.length() > .3: body.rotation.y = lerp_angle(body.rotation.y, atan2(-hv.x, -hv.z), dt * 11)
-	var v := hv.length(); body.speed = v
+	var v := hv.length(); body.speed = v; body.posture = 0; body.swing = 1.0; body.lean = lerpf(body.lean, clampf((v - last_v) / maxf(dt, .001) * .02, -.25, .25), dt * 8); last_v = v
 	if not (body.anim == "punch" and body.pt < .4):
 		if not is_on_floor() and velocity.y > 1 or fall > 4: body.anim = "jump"
 		elif v > 3.4: body.anim = "run"
 		elif v > .3: body.anim = "walk"
-		else: body.anim = "idle"
+		else: body.anim = emote if emote != "" else "idle"
+		if v > .4 or aim or not is_on_floor(): emote = ""
 	body.aiming = move_toward(body.aiming, 1.0 if aim and weapon != "fists" else 0.0, dt * 7); body.pitch = pit * .9 + .05
 	step += v * dt; if step > (1.5 if v < 3 else 2.3) and is_on_floor(): step = 0; Sfx.play3d("step", position, -16)
 	cd -= dt; if h.fire: shoot()
 	regen += dt; if regen > 6 and hp < 50: hp += dt * 4
 	if randf() < .02 and is_on_floor(): last_safe = position
+func swim_tick(dt: float) -> bool: # out of your depth in Derwentwater or the Greta
+	if G.garage.inside: return false
+	var wy := G.water_y(position.x, position.z); var dep := wy - position.y
+	if dep < 1.22 and not (swim > 0 and dep > .95): if swim > 0: swim = 0; body.position = Vector3.ZERO; body.rotation.x = 0; body.rate = 1.0; if body.gun: body.gun.visible = true
+	if dep < 1.22 and swim <= 0: return false
+	if swim <= 0: swim = .01; Sfx.play3d("splash", position, -2 if velocity.y < -4 else -8); if velocity.y < -3: G.main.splash(Vector3(position.x, wy, position.z)); fall = 0; if body.gun: body.gun.visible = false
+	swim += dt; var h = G.hud; var mv: Vector2 = h.move; var dir := Vector3(mv.x, 0, mv.y).rotated(Vector3.UP, yaw); var m := minf(mv.length(), 1.0); var fast: bool = h.sprint and stam > .05 and m > .5; stam = clampf(stam + (dt * .10 if not fast else -dt * .06), 0, 1)
+	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(dir.normalized() * m * (2.7 if fast else 1.7), dt * 4.0); velocity = Vector3(hv.x, clampf((wy - 1.42 - position.y) * 3.0, -2.5, 2.5), hv.z); h.jump = false; h.fire = false; move_and_slide(); fall = 0
+	if hv.length() > .3: body.rotation.y = lerp_angle(body.rotation.y, atan2(-hv.x, -hv.z), dt * 5)
+	var lay := smoothstep(.2, 1.0, hv.length()); body.rotation.x = lerpf(body.rotation.x, -1.22 * lay, dt * 5); body.position = Vector3(0, 1.18 * lay, 0) + Vector3(sin(body.rotation.y), 0, cos(body.rotation.y)) * .85 * lay; body.speed = 2.2; body.anim = "run" if lay > .3 else "walk"; body.aiming = 0
+	step += hv.length() * dt; if step > 1.5: step = 0; Sfx.play3d("splash", position, -17); G.main.wash(Vector3(position.x, wy, position.z), false)
+	return true
 var tw_t := 1.0; var tw_d := 1.0; var tw: Array = []; var tw_end := Callable()
 func glide_to(pts: Array, secs: float, done := Callable()) -> void: tw = [global_position] + pts; tw_t = 0.0; tw_d = secs; tw_end = done; velocity = Vector3.ZERO; $cs.disabled = true
 func glide(dt: float) -> void:
@@ -84,6 +99,7 @@ func vault() -> bool: # climb walls and hedges up to about head height
 	if not ray.call(global_position + Vector3.UP * (h + .5), up.position + f * .3 + Vector3.UP * .5).is_empty(): return false
 	var over: Vector3 = up.position + f * .95; var dn: Dictionary = ray.call(over + Vector3.UP * .6, over + Vector3.DOWN * 3.0); var land: Vector3 = dn.position if dn else over
 	body.play("climb"); body.bl = 18; Sfx.play3d("whoosh", global_position, -8); glide_to([up.position - f * .35 + Vector3.UP * -.25, up.position + Vector3.UP * .05, land + Vector3.UP * .05], .42 + h * .22, func(): body.bl = 12; body.play("idle")); return true
+func scoped() -> bool: return weapon == "sniper" and G.hud.aim and car == null and not dead and kn <= 0 and swim <= 0 and tw_t >= 1.0
 func wp() -> Dictionary: return G.WEAPONS[weapon]
 func ammo() -> int: return int(G.data.weapons.get(weapon, 0))
 func find_target(rng: float, cone := .35) -> Node3D:
@@ -105,12 +121,17 @@ func shoot() -> void:
 		return
 	if ammo() <= 0: Sfx.ui("click"); cd = .35; G.toast.emit("Out of ammo", false); return
 	G.data.weapons[weapon] = ammo() - 1; clip[weapon] = int(clip.get(weapon, w.mag)) - 1; brandish = 4
-	if clip[weapon] <= 0: clip[weapon] = w.mag; cd = 1.5; Sfx.ui("reload")
-	body.recoil = 1; shake(.035 if weapon != "shotgun" else .09); var mz: Vector3 = body.muzzle(); if car: mz = car.global_position + car.global_basis.x * (car.info.W / 2 + .2) + Vector3.UP * 1.0
-	target = find_target(w.rng, .16 if not car else .5); var aimp = o + f * w.rng
+	if clip[weapon] <= 0: clip[weapon] = w.mag; cd = w.get("reload", 1.5); Sfx.ui("reload")
+	body.recoil = 1; shake(w.get("kick", .035)); var mz: Vector3 = body.muzzle(); if car: mz = car.global_position + car.global_basis.x * (car.info.W / 2 + .2) + Vector3.UP * 1.0
+	target = find_target(w.rng, (.16 if weapon != "sniper" else .012) if not car else .5); var aimp = o + f * w.rng
 	if target: aimp = target.global_position + Vector3.UP * (1.15 if target.state != "cower" else .7)
 	else:
 		var r := PhysicsRayQueryParameters3D.create(o + f * 2.6, o + f * w.rng, 7); r.exclude = [get_rid()] + ([car.get_rid()] if car else []); var h := get_world_3d().direct_space_state.intersect_ray(r); if h: aimp = h.position
+	if w.has("proj"):
+		var ex: Array[RID] = [get_rid()]; if car: ex.append(car.get_rid())
+		var dr = (aimp - mz).normalized(); if w.proj == 1: dr = f; Sfx.play3d("whoosh", mz, 0)
+		else: Sfx.play3d("rpg", mz, 4)
+		preload("res://scripts/proj.gd").launch(mz, dr, w.proj == 2, ex, velocity if car else velocity * .5); return
 	Sfx.gun(weapon, mz)
 	for i in w.pel:
 		var d = (aimp - mz).normalized(); d = (d + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * w.spread * (1.6 if car else 1.0)).normalized(); var r := PhysicsRayQueryParameters3D.create(mz, mz + d * w.rng, 7); r.exclude = [get_rid()] + ([car.get_rid()] if car else []); var h := get_world_3d().direct_space_state.intersect_ray(r); var e: Vector3 = h.position if h else mz + d * w.rng
@@ -136,13 +157,15 @@ func cam_blend() -> void: blend_from = cam.global_transform; blend_t = 0.0
 func near_car() -> RigidBody3D:
 	var b: RigidBody3D; var bd := 4.2
 	for c in get_tree().get_nodes_in_group("cars"):
-		if c.dead: continue
+		if c.dead or c.kind in G.TOWED: continue
 		var l: Vector3 = c.global_basis.inverse() * (global_position - c.global_position); var d := Vector2(maxf(absf(l.x) - c.info.W / 2, 0), maxf(absf(l.z) - c.info.L / 2, 0)).length() + absf(l.y) * .4; if d < 2.4 and d < bd: bd = d; b = c
 	return b
 func enter_car(c: RigidBody3D) -> void:
+	if swim > 0: swim = 0; body.position = Vector3.ZERO; body.rotation.x = 0; body.rate = 1.0
 	cam_blend()
 	if c.mode in ["ai", "cop"]:
-		var d: Node3D = c.driver; if d:
+		var d: Node3D = c.driver; if c.boat: G.toast.emit(["Oi! I was winning that race!", "Man overboard! And he's livid!", "I'm telling the Commodore!"][randi() % 3] if c.kind in G.SAILS else "Man overboard! Give that boat back!", false); Sfx.play3d("splash", c.global_position, 0)
+		if d and not c.boat:
 			var P = load("res://scripts/ped.gd").new(); P.kind = d.kind; G.main.add_child(P); P.dress(randi()); P.global_position = c.global_position + c.global_basis.x * 2.1; P.gy = P.position.y
 			if d.kind == "cop": P.state = "cop"; P.wpn = "pistol"
 			elif randf() < .3: P.state = "fight"; P.hostile = true; G.toast.emit(["Oi! That's me motor!", "Gerroff me car!", "You what?!"][randi() % 3], false)
@@ -154,23 +177,28 @@ func enter_car(c: RigidBody3D) -> void:
 func leave_car(force := false) -> void:
 	cam_blend(); var c := car; car = null; var off = c.global_basis.x * (c.info.W / 2 + .75); var p = c.global_position + off; var r := PhysicsRayQueryParameters3D.create(c.global_position + Vector3.UP * .9, p + Vector3.UP * .9, 1)
 	if get_world_3d().direct_space_state.intersect_ray(r): p = c.global_position - off
+	if c.boat: # step up on to a jetty or the shore if there is one in reach
+		for a in 12:
+			for rr in [1.2, 2.4]:
+				var q: Vector3 = c.global_position + Vector3(cos(a * TAU / 12), 0, sin(a * TAU / 12)) * (c.info.W / 2 + rr) + c.global_basis.z * (c.info.seat[2] * .5); var rq := PhysicsRayQueryParameters3D.create(q + Vector3.UP * 3, q + Vector3.DOWN * 3, 1); var hh := get_world_3d().direct_space_state.intersect_ray(rq)
+				if hh and hh.position.y > G.water_y(q.x, q.z) - .35 and hh.normal.y > .7: p = hh.position; break
 	c.thr = 0; c.brk = 1; c.mode = "idle"; global_position = p + Vector3.UP * .25; velocity = c.linear_velocity * .3; $cs.disabled = false; body.play("idle"); body.bl = 12; body.position = Vector3.ZERO; body.rotation = Vector3(0, c.global_rotation.y, 0); if body.gun: body.gun.visible = true
 	Sfx.play3d("door", p, -4); G.hud.on_vehicle(false); Sfx.stop_radio(); G.missions.on_leave(c)
 func drive(dt: float) -> void:
 	if not is_instance_valid(car): car = null; return
-	var h = G.hud; global_position = car.global_position; velocity = car.linear_velocity; car.steer = -h.steer; car.hand = h.hand
+	var h = G.hud; global_position = car.global_position; velocity = car.linear_velocity; car.steer = clampf(-h.steer + (sin(Time.get_ticks_msec() * .0011) * .30 + sin(Time.get_ticks_msec() * .0027) * .15) * minf(drunk / 60.0, 1.0), -1, 1); car.hand = h.hand; car.nosing = h.nos and not car.boat
 	if h.gas > 0: car.thr = h.gas; car.brk = 0 if car.fv > -1 else 1.0
 	elif h.brake > 0:
 		if car.fv > 1.2: car.brk = h.brake; car.thr = 0
 		else: car.brk = 0; car.thr = -h.brake
 	else: car.thr = 0; car.brk = .06
-	body.steer = car.steer; body.global_transform = car.global_transform * Transform3D(Basis(), car.seat_pos()); G.data.stats.km += car.linear_velocity.length() * dt / 1000.0
+	body.steer = car.steer; body.global_transform = (car.mesh.global_transform if car.boat else car.global_transform) * Transform3D(Basis(), car.seat_pos()); G.data.stats.km += car.linear_velocity.length() * dt / 1000.0
 	cd -= dt; brandish = maxf(0, brandish - dt); if h.fire and weapon != "fists": shoot()
 	if h.fire and weapon == "fists": h.horn = true
 	regen += dt
 	var wl := -999.0; if car.global_position.y < G.height(car.global_position.x, car.global_position.z) - 8 and not G.garage.inside: car.global_position.y = G.height(car.global_position.x, car.global_position.z) + 1; car.linear_velocity = Vector3.ZERO
 func _process(dt: float) -> void:
-	var h = G.hud; var lk: Vector2 = h.look; h.look = Vector2.ZERO; var s: float = .0042 * G.data.set.sens; yaw -= lk.x * s; pit = clampf(pit - lk.y * s * (-1 if G.data.set.invert else 1), -1.1, .75); idle_look = 0.0 if lk.length() > .5 else idle_look + dt
+	var h = G.hud; var lk: Vector2 = h.look; h.look = Vector2.ZERO; var s: float = .0042 * G.data.set.sens * (1.0 if not scoped() else .2); yaw -= lk.x * s; pit = clampf(pit - lk.y * s * (-1 if G.data.set.invert else 1), -1.1, .75); idle_look = 0.0 if lk.length() > .5 else idle_look + dt
 	if body.bl > 12 and body.anim == "drive" and body.pt > .6: body.bl = 14
 	shk = maxf(0, shk - dt * .7); var sh := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shk
 	if car and is_instance_valid(car):
@@ -179,19 +207,24 @@ func _process(dt: float) -> void:
 		if cam_mode == 2:
 			cam.global_transform = Transform3D(car.global_basis.orthonormalized() * Basis(Vector3.UP, wrapf(yaw - car.global_rotation.y, -PI, PI) if idle_look < 1.1 else 0.0), car.to_global(Vector3(car.info.seat[0], minf(car.info.seat[1] + .60, car.info.H - .24), car.info.seat[2] - .12))); cam.fov = 76; body.visible = false
 		else:
-			body.visible = true; var D: float = car.info.L * (1.02 if cam_mode == 0 else .74) + 1.3 + sp * .022; place_cam(car.global_position + Vector3.UP * (car.info.H * .78 + .25), D, dt, 14.0, 1); cam.fov = lerpf(cam.fov, 66 + clampf(sp * .42, 0, 20), dt * 3)
+			body.visible = true; var D: float = car.info.L * (1.02 if cam_mode == 0 else .74) + 1.3 + sp * .022; if car.tow and is_instance_valid(car.tow): D += car.tow.info.L * .95
+			cam_a = lerpf(cam_a, clampf(-car.ac.z, -9, 7), dt * 3.5); D += cam_a * .075; var py: float = car.global_position.y; cam_y = py if absf(cam_y - py) > 2.5 else lerpf(cam_y, py, 1.0 - exp(-dt * 9.0)); if sp > 34: sh += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * minf((sp - 34) * .00035, .022)
+			place_cam(Vector3(car.global_position.x, cam_y, car.global_position.z) + Vector3.UP * (car.info.H * .78 + .25 + (.55 if car.tow else 0.0)), D, dt, 14.0, 1); cam.global_basis = cam.global_basis * Basis(Vector3.BACK, clampf(car.ac.x, -9, 9) * .0024); cam.fov = lerpf(cam.fov, 66 + clampf(sp * .42, 0, 20) + clampf((sp - 48) * .16, 0, 9) + (7 if car.nosing else 0), dt * 3)
+	elif scoped():
+		body.visible = false; cam.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pit), global_position + Vector3.UP * 1.62); cam.fov = lerpf(cam.fov, 11.0, dt * 14)
 	else:
 		body.visible = true; var aim: bool = aim_t > 0 or h.aim; var piv := global_position + Vector3.UP * (1.58 if not dead else .6) + Basis(Vector3.UP, yaw) * Vector3(.42 if aim else .28, 0, 0); place_cam(piv, 1.75 if aim else 3.1, dt, 26, 1); cam.fov = lerpf(cam.fov, 54 if aim else 67, dt * 8)
 	if blend_t < 1.0: blend_t = minf(blend_t + dt / .55, 1); cam.global_transform = blend_from.interpolate_with(cam.global_transform, smoothstep(0, 1, blend_t))
 	if fly_t < 1.0: fly(dt)
 	cam.global_position += cam.global_basis * sh
+	if drunk > 0: drunk -= dt; var kd := minf(drunk / 60.0, 1.0); var td := Time.get_ticks_msec() * .001; cam.global_basis = cam.global_basis * Basis(Vector3.BACK, sin(td * .9) * .10 * kd) * Basis(Vector3.RIGHT, sin(td * .67) * .035 * kd); cam.fov += sin(td * .8) * 5.0 * kd
 	var ni: float = G.world.night(); spot.visible = car != null and (ni > .3 or G.rain > .4) and not G.garage.inside
 	if spot.visible: spot.light_energy = 34.0; spot.global_transform = car.global_transform * Transform3D(Basis(Vector3.RIGHT, -.045), Vector3(0, .75, -car.info.L / 2 - .1))
 	aiming_at = null
 	if brandish > 0 and not car:
 		var f := -cam.global_basis.z
 		for c in get_tree().get_nodes_in_group("cars"): var r: Vector3 = c.global_position - cam.global_position; if r.length() < 16 and f.angle_to(r) < .12: aiming_at = c
-var cam_d := 2.0; var fly_t := 1.0; var fly_a := Vector3.ZERO; var fly_b := Vector3.ZERO; var fly_done := false; var fly_who := 0
+var cam_a := 0.0; var cam_y := 0.0; var cam_d := 2.0; var fly_t := 1.0; var fly_a := Vector3.ZERO; var fly_b := Vector3.ZERO; var fly_done := false; var fly_who := 0
 func swap_to(i: int, to: Vector3) -> void: fly_a = global_position; fly_b = to; fly_t = 0.0; fly_done = false; fly_who = i; G.hud.hide_ui = true; Sfx.ui("whoosh")
 func fly(dt: float) -> void: # satellite-style zoom out, across and back in
 	fly_t = minf(fly_t + dt / 4.2, 1.0); var u := smoothstep(0, .33, fly_t); var d := smoothstep(.67, 1.0, fly_t); var m := smoothstep(.28, .72, fly_t)
@@ -223,7 +256,8 @@ func nicked() -> void:
 func respawn(p: Vector3, msg: String, fee: int) -> void:
 	await G.hud.fade(1); Engine.time_scale = 1; G.wanted = 0; dead = false; kn = 0; hp = 100; body.unrag(); for c in get_tree().get_nodes_in_group("peds") : c.queue_free()
 	for c in get_tree().get_nodes_in_group("cars"): if c.mode == "cop": c.queue_free()
-	var r := G.nearest_road(p, 3); var side: Vector3 = Vector3(-r.dir.z, 0, r.dir.x) * ((G.edges[r.e].w / 2 if r.e >= 0 else 0.0) + 1.0); teleport(r.pos + side); body.play("idle"); G.pay(-mini(fee, int(G.data.money)), msg); G.hour = fmod(G.hour + 3, 24); immune = 3; G.save_game(); await get_tree().create_timer(.4).timeout; G.hud.fade(0)
+	var r := G.nearest_road(p, 3); var side: Vector3 = Vector3(-r.dir.z, 0, r.dir.x) * ((G.edges[r.e].w / 2 if r.e >= 0 else 0.0) + 1.0); teleport(r.pos + side)
+	body.play("idle"); G.pay(-mini(fee, int(G.data.money)), msg); G.hour = fmod(G.hour + 3, 24); immune = 3; G.save_game(); await get_tree().create_timer(.4).timeout; G.hud.fade(0)
 func teleport(p: Vector3) -> void: tw_t = 1.0; $cs.disabled = car != null; global_position = Vector3(p.x, G.height(p.x, p.z) + .3, p.z); velocity = Vector3.ZERO; fall = 0
 func next_weapon(d := 1) -> void:
 	var k: Array = G.data.weapons.keys(); weapon = k[posmod(k.find(weapon) + d, k.size())]; body.set_weapon(weapon); if car and body.gun: body.gun.visible = false

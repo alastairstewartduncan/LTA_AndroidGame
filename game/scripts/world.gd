@@ -32,6 +32,16 @@ func setup_env() -> void:
 	we.environment = env; add_child(we)
 	sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; sun.directional_shadow_max_distance = 110; sun.directional_shadow_split_1 = 0.22; sun.shadow_bias = 0.06; sun.shadow_normal_bias = 1.4; sun.directional_shadow_fade_start = 0.85; sun.light_angular_distance = 0.0
 	add_child(sun)
+var cl := {}
+func edge_walls() -> void: # invisible walls wherever the built country stops, joined into long runs
+	for sd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var al := Vector2i(0, 1) if sd.x != 0 else Vector2i(1, 0)
+		for k in cl:
+			if cl.has(k + sd) or (cl.has(k - al) and not cl.has(k - al + sd)): continue
+			var n := 1; while cl.has(k + al * n) and not cl.has(k + al * n + sd): n += 1
+			var b := StaticBody3D.new(); b.collision_layer = 1; b.collision_mask = 0; var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); var L := n * CH
+			bs.size = Vector3(20, 1400, L) if sd.x != 0 else Vector3(L, 1400, 20); cs.shape = bs; b.add_child(cs)
+			b.position = Vector3(k.x * CH + (CH if sd.x > 0 else 0.0) + sd.x * 6 if sd.x != 0 else k.x * CH + L / 2, 300, k.y * CH + L / 2 if sd.x != 0 else k.y * CH + (CH if sd.y > 0 else 0.0) + sd.y * 6); add_child(b)
 func load_world(cb: Callable) -> void:
 	var w: Dictionary = G.jload("res://data/world.json")
 	var res := []; res.resize(w.chunks.size())
@@ -54,7 +64,8 @@ func load_world(cb: Callable) -> void:
 			var b := StaticBody3D.new(); b.collision_layer = 1; b.collision_mask = 0; var cs := CollisionShape3D.new(); cs.shape = sh; b.add_child(cs); o.add_child(b)
 		chunks[Vector2i(c[0], c[1])] = o; n += 1
 		if n % 12 == 0: cb.call(0.6 + 0.25 * n / w.chunks.size()); await get_tree().process_frame
-	res.clear()
+	for k in chunks: cl[k] = 1
+	res.clear(); edge_walls()
 	# water
 	for q in w.water:
 		var a := []; a.resize(Mesh.ARRAY_MAX); var v := PackedVector3Array(); var ix := PackedInt32Array()
@@ -62,7 +73,7 @@ func load_world(cb: Callable) -> void:
 		for i in q.t: ix.append(int(i))
 		a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_INDEX] = ix; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		var mi := MeshInstance3D.new(); mi.mesh = m; mi.material_override = G.mats.water; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi)
-	props(w.props); parked = w.props.park; G.main.set_meta("signs", w.props.signs)
+	props(w.props); parked = w.props.park + load("res://scripts/camp.gd").parked(); G.main.set_meta("signs", w.props.signs)
 	cb.call(0.92); await get_tree().process_frame
 	hills()
 	rainfx = CPUParticles3D.new(); rainfx.emitting = false; rainfx.amount = 900; rainfx.lifetime = .6; rainfx.local_coords = false; rainfx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; rainfx.emission_box_extents = Vector3(11, 1, 11); rainfx.direction = Vector3(.06, -1, .03); rainfx.spread = 1; rainfx.initial_velocity_min = 20; rainfx.initial_velocity_max = 25; rainfx.gravity = Vector3.ZERO; rainfx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -83,7 +94,7 @@ func far_tree(src: ArrayMesh, cone: bool) -> Mesh: # a lumpy low-poly crown stan
 		var f := float(i) / rows; P.append([])
 		for j in cols:
 			var a := TAU * j / cols; var r := (1.0 - f) * R if cone else sin(PI * (.08 + f * .9)) * R; r *= rg.randf_range(.82, 1.14) if i < rows else 1.0; P[i].append(Vector3(cos(a) * r, lerpf(H * (.08 if cone else .26), H * .97, f), sin(a) * r))
-	var c0 := Color(.035, .085, .035) if cone else Color(.15, .235, .055); var mid := Vector3(0, H * .5, 0)
+	var c0 := Color(.028, .066, .032) if cone else Color(.105, .165, .045); var mid := Vector3(0, H * .5, 0)
 	for i in rows:
 		for j in cols:
 			var q := [P[i][j], P[i + 1][j], P[i + 1][(j + 1) % cols], P[i][(j + 1) % cols]]; var sh := rg.randf_range(.75, 1.25)

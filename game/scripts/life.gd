@@ -153,7 +153,7 @@ func roadblock() -> void: # two cars across the road, some way ahead on the way 
 	for q in get_tree().get_nodes_in_group("cars"): if q != c and q.mode != "player" and q.global_position.distance_to(at.p) < 9 and q.mission_tag == "": q.queue_free()
 	var sd := Vector3(-at.d.z, 0, at.d.x); var toward: Vector3 = (c.global_position - at.p).normalized()
 	for i in 2:
-		var o := Car.make("police"); G.main.add_child(o); var p: Vector3 = at.p + sd * (1.9 if i == 0 else -1.9) * clampf(F.w / 6.8, .8, 1.3) + at.d * (i * 1.6 - .8); o.look_at_from_position(Vector3(p.x, p.y + .4, p.z), p + Vector3.UP * .4 + sd * (1 if i == 0 else -1) + at.d * .35); o.siren = true; o.lights = true
+		var o = Car.make("police"); G.main.add_child(o); var p: Vector3 = at.p + sd * (1.9 if i == 0 else -1.9) * clampf(F.w / 6.8, .8, 1.3) + at.d * (i * 1.6 - .8); o.look_at_from_position(Vector3(p.x, p.y + .4, p.z), p + Vector3.UP * .4 + sd * (1 if i == 0 else -1) + at.d * .35); o.siren = true; o.lights = true
 		var P := Ped.new(); P.kind = "cop"; G.main.add_child(P); P.dress(randi(), true); P.global_position = at.p - toward * 3.0 + sd * (2 if i == 0 else -2); P.gy = P.position.y; P.state = "cop"; P.wpn = "pistol" if G.wanted < 4 else "smg"; P.hp = 130
 	if fl: Sfx.radio()
 	G.toast.emit("Roadblock ahead", false)
@@ -235,7 +235,7 @@ func grid(ob: Dictionary) -> void:
 	for q in get_tree().get_nodes_in_group("cars"): if q != c and q.global_position.distance_to(c.global_position) < 40 and q.mission_tag == "": q.queue_free()
 	c.global_transform = Transform3D(Basis.looking_at(d, Vector3.UP), Vector3(clean[0].x, 0, clean[0].z) + sd * 1.6 + Vector3.UP * (G.height(clean[0].x, clean[0].z) + .4)); c.linear_velocity = Vector3.ZERO; c.angular_velocity = Vector3.ZERO; G.player.yaw = atan2(-d.x, -d.z)
 	for i in 3:
-		var o := Car.make(["hothatch", "coupe", "muscle"][i], [6, 8, 13][i]); G.main.add_child(o); o.mission_tag = "rival"; var p: Vector3 = clean[0] + sd * (-1.6 if i != 1 else 1.6) - d * [0.0, 7.0, 7.0][i]; o.global_transform = Transform3D(Basis.looking_at(d, Vector3.UP), Vector3(p.x, G.height(p.x, p.z) + .4, p.z)); o.set_driver(["m3", "f1", "m1"][i], i + 3); o.path = PackedVector3Array(); for u in clean.size(): var a1 := clean[mini(u + 1, clean.size() - 1)] - clean[maxi(u - 1, 0)]; a1.y = 0; a1 = a1.normalized(); o.path.append(clean[u] + Vector3(-a1.z, 0, a1.x) * [-1.3, 1.3, 0.0][i])
+		var o = Car.make(["hothatch", "coupe", "muscle"][i], [6, 8, 13][i]); G.main.add_child(o); o.mission_tag = "rival"; var p: Vector3 = clean[0] + sd * (-1.6 if i != 1 else 1.6) - d * [0.0, 7.0, 7.0][i]; o.global_transform = Transform3D(Basis.looking_at(d, Vector3.UP), Vector3(p.x, G.height(p.x, p.z) + .4, p.z)); o.set_driver(["m3", "f1", "m1"][i], i + 3); o.path = PackedVector3Array(); for u in clean.size(): var a1 := clean[mini(u + 1, clean.size() - 1)] - clean[maxi(u - 1, 0)]; a1.y = 0; a1 = a1.normalized(); o.path.append(clean[u] + Vector3(-a1.z, 0, a1.x) * [-1.3, 1.3, 0.0][i])
 		o.pi_ = 0; o.cruise = [21.0, 23.5, 25.5][i]; o.mode = "idle"; o.hp = 3500; rivals.append(o)
 	for k in 3: G.hud.big(str(3 - k), Color(1, .8, .28), .9); Sfx.ui("click"); for q in 10: await get_tree().create_timer(.1).timeout; if c and is_instance_valid(c) and not rivals.is_empty(): c.linear_velocity = Vector3(0, c.linear_velocity.y, 0)
 	if rivals.is_empty(): return
@@ -276,6 +276,7 @@ func point() -> void: G.missions.waypoint = yard; G.missions.has_way = true; G.m
 func can_sell() -> bool: var c = G.player.car; return c != null and c.mission_tag == "" and c.garage_id < 0 and G.missions.near(yard, 8) and G.missions.act.is_empty()
 func sell() -> void:
 	var c = G.player.car; if G.wanted >= 1: G.toast.emit("Lose the law first", false); return
+	if c.tow and is_instance_valid(c.tow): var v = c.tow; var vn_ := int(v.spec[1] * .14 * clampf(v.hp / 1000.0, .3, 1)); v.unhitch(); v.queue_free(); G.pay(vn_, "Sold on: " + v.spec[0]); Sfx.ui("cash"); G.hud.money_pop(vn_); G.save_game(); return
 	var on: bool = G.data.export.has(c.kind); var n := int(price(c.kind, on) * clampf(c.hp / 1000.0, .3, 1)); G.player.leave_car(true); c.queue_free(); G.pay(n, ("Exported: " if on else "Scrapped: ") + c.spec[0]); Sfx.ui("cash"); G.hud.money_pop(n)
 	if on: G.data.export.erase(c.kind); if G.data.export.is_empty(): G.pay(10000); G.hud.big("LIST COMPLETE", Color(1, .82, .3), 3, "+£10,000"); new_list()
 	G.save_game()
@@ -299,9 +300,11 @@ func feed_tick(dt: float) -> void:
 func context() -> String:
 	if G.garage.inside: return ""
 	if can_sell(): return "EXPORT"
+	var tc: String = G.camp.ctx(); if tc != "": return tc
 	return "ROB IT" if not rob_sign().is_empty() else ""
 func interact() -> bool:
 	if can_sell(): sell(); return true
+	if G.camp.ctx() != "": G.camp.interact(); return true
 	var s := rob_sign(); if not s.is_empty(): start_rob(s); return true
 	return false
 func _process(dt: float) -> void:
