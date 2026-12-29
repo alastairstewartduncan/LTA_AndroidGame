@@ -36,13 +36,13 @@ var story := [
 		{"t": "destroy", "k": "muscle", "at": m(1700, 1255), "txt": "Wreck the gaffer's Jeffrey Hill 427"}, {"t": "kill", "n": 7, "w": ["smg", "rifle", "pistol", "smg", "shotgun", "rifle", "smg"], "at": m(1330, 1410), "txt": "Finish his crew on Berry Lane"}, {"t": "lose", "txt": "Lose the law"}], "pay": 60000}]
 func _ready() -> void:
 	marker = G.missions_marker(G.main, Vector3.ZERO, Color(1, .8, .1), 3.0); marker.visible = false; starts = G.missions_marker(G.main, Vector3.ZERO, Color(1, .35, .1), 1.6)
-	var types := {"GRITSTONE GUNS": "guns", "SPRAY IT AGAIN SAM": "spray", "ANDERTONS BUTCHERS": "pies", "NOWT TO WEAR": "clothes", "THE CODFATHER": "food", "BUTTY CALL": "food", "PIE EYED": "food", "THE GRILL SERGEANT": "food", "COD ALMIGHTY": "food", "CHIPPING FORECAST": "food", "OLD STATION TEAS": "food"}
+	var types := {"GRITSTONE GUNS": "guns", "SPRAY IT AGAIN SAM": "spray", "ANDERTONS BUTCHERS": "pies", "NOWT TO WEAR": "clothes", "THE CODFATHER": "food", "BUTTY CALL": "food", "PIE EYED": "food", "THE GRILL SERGEANT": "food", "COD ALMIGHTY": "food", "CHIPPING FORECAST": "food", "OLD STATION TEAS": "food", "PRESTON'S LAST PIE": "food", "BREW WITH A VIEW": "food"}
 	var seen := {}
-	for s in G.main.get_meta("signs"): if types.has(s[0]) and not seen.has(s[0]): seen[s[0]] = 1; var p := Vector3(s[1], s[2], s[3]); shops.append({"n": s[0], "t": types[s[0]], "p": p}); G.missions_marker(G.main, p, {"guns": Color(1, .15, .1), "spray": Color(.6, .2, 1), "clothes": Color(1, .3, .7)}.get(types[s[0]], Color(.2, 1, .4)), 1.1 if types[s[0]] != "spray" else 2.4)
-	for ar in G.spots: crate(ar)
+	for s in G.main.get_meta("signs"): var ky: String = s[0] + G.area(Vector3(s[1], 0, s[3])); if types.has(s[0]) and not seen.has(ky): seen[ky] = 1; var p := Vector3(s[1], s[2], s[3]); shops.append({"n": s[0], "t": types[s[0]], "p": p}); G.missions_marker(G.main, p, {"guns": Color(1, .15, .1), "spray": Color(.6, .2, 1), "clothes": Color(1, .3, .7)}.get(types[s[0]], Color(.2, 1, .4)), 1.1 if types[s[0]] != "spray" else 2.4)
+	for ar in G.spots: if ar != "party": crate(ar)
 	place()
 func crate(ar: String) -> void: # a crate of guns by every start
-	var h: Vector3 = G.spots[ar][0]; var a: float = G.spots[ar][1]; var f := Vector3(-sin(a), 0, -cos(a)); var p := h + f * 5.0 + Vector3(-f.z, 0, f.x) * 2.2; p.y = G.height(p.x, p.z); shops.append({"n": "GUN CRATE", "t": "crate", "p": p}); var lb := Label3D.new(); lb.text = "GUNS"; lb.font_size = 96; lb.pixel_size = .0042; lb.outline_size = 22; lb.modulate = Color(1, .32, .2); lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; lb.visibility_range_end = 90; G.main.add_child(lb); lb.position = p + Vector3.UP * 1.75
+	var h: Vector3 = G.spots[ar][0]; var a: float = G.spots[ar][1]; var f := Vector3(-sin(a), 0, -cos(a)); var p := h + f * 5.0 + Vector3(-f.z, 0, f.x) * 2.2; p.y = G.height(p.x, p.z); shops.append({"n": "GUN CRATE", "t": "crate", "p": p}); var lb := Label3D.new(); lb.text = "GUNS"; lb.font_size = 96; lb.pixel_size = .0021; lb.outline_size = 22; lb.modulate = Color(1, .32, .2); lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; lb.visibility_range_end = 90; G.main.add_child(lb); lb.position = p + Vector3.UP * 1.75
 	var o := Node3D.new(); G.main.add_child(o); o.position = p; o.rotation.y = a + PI + .5; var w := StandardMaterial3D.new(); w.albedo_color = Color(.16, .19, .10); w.roughness = .85; var k := StandardMaterial3D.new(); k.albedo_color = Color(.05, .05, .05); k.roughness = .6
 	for q in [[Vector3(0, .26, 0), Vector3(1.5, .5, .75), w], [Vector3(0, .82, .52), Vector3(1.5, .72, .06), w], [Vector3(0, .515, 0), Vector3(1.38, .02, .63), k], [Vector3(-.5, .26, 0), Vector3(.07, .54, .79), k], [Vector3(.5, .26, 0), Vector3(.07, .54, .79), k]]: var m := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = q[1]; m.mesh = b; m.material_override = q[2]; m.position = q[0]; m.visibility_range_end = 120; o.add_child(m)
 	var i := 0; for g in ["rifle", "sniper", "lmg", "rpg"]: var m := MeshInstance3D.new(); m.mesh = load("res://scripts/person.gd").gun_mesh(g); m.position = Vector3(.18, .60 + .01 * i, -.22 + i * .15); m.rotation = Vector3(0, PI / 2 + .08 * i, PI / 2); m.scale = Vector3.ONE * .86; m.visibility_range_end = 60; o.add_child(m); i += 1
@@ -102,7 +102,7 @@ func begin(c: Dictionary) -> void:
 func start_side(a: Dictionary) -> void: act = a; step = -1; starts.visible = false; G.hud.big(a.n, Color(1, .82, .3), 1.8); next()
 func pies() -> void:
 	var pts := []
-	for i in 4: pts.append(G.nodes[randi() % G.nodes.size()])
+	for i in 4: pts.append(G.nodes[randi() % G.town_nodes])
 	act = {"n": "PIE RUN", "steps": [{"t": "steal", "k": "van", "at": m(894, 1170), "txt": "Get in the Andertons van", "legal": true}, {"t": "race", "pts": pts, "time": 330, "txt": "Deliver the pies", "drop": true}], "pay": 600, "side": true}; step = -1; next()
 func road_at(p: Vector3) -> Vector3: var r := G.nearest_road(p, 4); return Vector3(r.pos.x, G.height(r.pos.x, r.pos.z), r.pos.z)
 func tow_ok() -> bool: # is what we came for still on the back?

@@ -2,13 +2,16 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2DArray alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray nra : filter_linear_mipmap, repeat_enable;
+#include "res://shaders/layers.gdshaderinc"
+#include "res://shaders/light.gdshaderinc"
 global uniform float wet;
+global uniform float raining;
 global uniform float night;
 varying flat vec2 lay;
 varying vec3 wp;
 varying vec3 wn;
 void vertex() {
-	lay = UV2;
+	lay = UV2; UV *= LS[clamp(int(lay.x + 0.5), 0, 40)];
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 t = abs(NORMAL.y) > 0.92 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), NORMAL));
 	TANGENT = t;
@@ -34,26 +37,46 @@ vec3 room(vec2 uv, vec3 rd, float seed, bool shop, out float lum) {
 	lum = 1.0 - 0.55 * d; return col * lum;
 }
 void fragment() {
-	vec3 uv = vec3(UV, floor(lay.x + 0.5));
+	vec3 uv = vec3(UV, floor(lay.x + 0.5)); float L = uv.z;
 	vec4 a = texture(alb, uv);
 	vec4 n = texture(nra, uv);
-	vec3 c = a.rgb * COLOR.rgb * 1.25;
 	float up = smoothstep(0.75, 0.95, wn.y);
-	float big = vn(wp.xz * 0.07) * 0.6 + vn(wp.xz * 0.31) * 0.4;
-	c *= mix(1.0, 0.74 + 0.52 * big, up);
-	float st = vn(vec2(wp.x + wp.z, wp.y * 0.6) * 0.45) * 0.6 + vn(vec2((wp.x + wp.z) * 1.3, wp.y * 0.35)) * 0.4;
-	c *= mix(0.80 + 0.36 * st, 1.0, up);
-	float puddle = up * wet * smoothstep(0.52, 0.72, vn(wp.xz * 0.23)) * step(uv.z, 2.5);
-	float w = wet * (0.35 + 0.65 * up);
-	c *= 0.86 + 0.24 * vn(wp.xz * 0.006 + TIME * vec2(0.021, 0.013));
-	c *= 1.0 - 0.42 * w * step(0.4, n.b);
+	vec3 sk = skylight(wp, wn); float dist = -VERTEX.z;
+	bool soft = L == 3.0 || L == 4.0; bool loose = L == 5.0 || L == 0.0; bool stone = (L > 5.5 && L < 8.5) || L == 12.0 || L > 38.5;
+	float m1 = vn(wp.xz * 0.07), m2 = vn(wp.xz * 0.31), m3 = vn(wp.xz * 1.9);
+	if (soft || loose) { // the same ground again, turned and larger, so the eye never finds the repeat
+		vec3 b = texture(alb, vec3(mat2(vec2(0.31, 0.22), vec2(-0.22, 0.31)) * UV + 0.37, L)).rgb; a.rgb = mix(a.rgb, b, soft ? 0.30 + 0.45 * smoothstep(0.35, 0.7, m2) : 0.28);
+	}
+	vec3 c = a.rgb * COLOR.rgb * 1.25;
+	if (soft) { // damp hollows, cropped knolls and thistly patches
+		c *= mix(vec3(0.60, 0.66, 0.60), vec3(0.98, 0.88, 0.80), smoothstep(0.25, 0.75, m1 * 0.6 + m2 * 0.25 + m3 * 0.15));
+	} else c *= mix(1.0, 0.80 + 0.40 * (m1 * 0.55 + m2 * 0.45), up);
+	float side = 1.0 - up; float along = wp.x + wp.z;
+	float st = vn(vec2(along, wp.y * 0.6) * 0.45) * 0.6 + vn(vec2(along * 1.3, wp.y * 0.35)) * 0.4;
+	c *= mix(0.82 + 0.33 * st, 1.0, up);
+	float hg = max(sk.y, 0.0);
+	if (stone) { // rising damp, splash-back and green at the foot of the wall; rain runs down from the eaves
+		float edge = 0.35 + 0.9 * vn(vec2(along * 0.8, 3.0)); float dmp = (1.0 - smoothstep(edge * 0.35, edge * 1.5, hg)) * side;
+		c = mix(c, c * vec3(0.62, 0.66, 0.54), dmp * 0.85); c = mix(c, vec3(0.055, 0.075, 0.028), dmp * smoothstep(0.55, 0.8, vn(vec2(along * 2.7, wp.y * 3.1))) * 0.55 * (1.0 - sk.x * 0.5));
+		float run = smoothstep(0.58, 0.85, vn(vec2(along * 3.1, wp.y * 0.13))) * smoothstep(2.0, 5.5, hg) * side; c *= 1.0 - run * 0.20;
+	}
+	if (up > 0.5 && !soft && L < 17.0 && L != 9.0 && L != 10.0) { // dirt and moss gather where feet and tyres don't go
+		float ft = 1.0 - smoothstep(0.1, 1.1, sk.z + (m3 - 0.5) * 0.8); c = mix(c, c * vec3(0.60, 0.62, 0.52), ft * 0.75 * step(hg, 1.5)); c = mix(c, vec3(0.06, 0.085, 0.028), ft * smoothstep(0.62, 0.8, vn(wp.xz * 3.7)) * 0.6 * step(hg, 1.5));
+	}
+	float puddle = up * wet * smoothstep(0.50, 0.66, m2 * 0.75 + vn(wp.xz * 0.9) * 0.25 - (n.b - 0.8) * 0.2) * ((L < 2.5 || L == 16.0 || L == 5.0) ? 1.0 : 0.0);
+	float w = wet * (0.35 + 0.65 * up) * (0.4 + 0.6 * smoothstep(0.3, 0.7, sk.x));
+	c *= 0.88 + 0.20 * vn(wp.xz * 0.006 + TIME * vec2(0.021, 0.013));
+	c *= 1.0 - 0.45 * w * step(0.4, n.b); c = mix(c, c * 0.55, puddle);
 	ALBEDO = c;
-	ROUGHNESS = mix(mix(n.b, n.b * 0.45, w), 0.04, puddle);
+	ROUGHNESS = mix(mix(n.b, n.b * 0.42, w), 0.03, puddle);
 	METALLIC = 0.0;
-	SPECULAR = n.b < 0.2 ? 0.9 : 0.4;
-	NORMAL_MAP = vec3(n.rg, 1.0);
-	NORMAL_MAP = mix(NORMAL_MAP, vec3(0.5, 0.5, 1.0), puddle);
-	NORMAL_MAP_DEPTH = 1.0;
+	SPECULAR = mix(n.b < 0.2 ? 0.9 : (soft ? 0.12 : 0.32), 0.6, puddle); if (soft) ROUGHNESS = max(ROUGHNESS, 0.85); if (L == 9.0) { ROUGHNESS = max(ROUGHNESS, 0.66 - 0.35 * wet); SPECULAR = 0.25; }
+	vec3 nm = mix(vec3(n.rg, 1.0), vec3(0.5, 0.5, 1.0), puddle);
+	if (puddle > 0.05 && raining > 0.05 && dist < 25.0) { vec2 q = wp.xz * 5.0; vec2 id = floor(q); float t = fract(TIME * 1.4 + fract(sin(dot(id, vec2(12.9, 78.2))) * 437.5)); vec2 o = fract(q) - 0.5; float r = length(o); nm.xy += normalize(o + 1e-4) * sin((r - t * 0.5) * 45.0) * smoothstep(0.10, 0.0, abs(r - t * 0.5)) * (1.0 - t) * 0.35 * raining; }
+	NORMAL_MAP = nm;
+	NORMAL_MAP_DEPTH = soft ? 1.3 : 1.1;
+	float sv = sk.x * sk.x * (1.4 - 0.4 * sk.x); AO = sv; AO_LIGHT_AFFECT = 0.0;
+	vec3 bounce = c * sunc * (1.0 - sk.x) * vec3(1.0, 0.93, 0.80) * 0.55;
 	float lit = step(0.52, lay.y) * night;
 	vec3 warm = mix(vec3(1.0, 0.72, 0.38), vec3(0.95, 0.9, 0.8), fract(lay.y * 17.3));
 	bool shop = uv.z > 21.5 && uv.z < 23.5; float gl = 0.0; vec3 rm = vec3(0.0);
@@ -63,5 +86,5 @@ void fragment() {
 		float fre = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0); ALBEDO = mix(ALBEDO, vec3(0.012), gl); float on = step(0.52, lay.y);
 		rm *= gl * (1.0 - fre * 0.8) * (mix(0.34, 0.0, night) + on * mix(shop ? 0.35 : 0.0, 1.5, night)) * (shop ? 1.25 : 1.0);
 	}
-	EMISSION = rm * warm + (1.0 - gl) * n.a * lit * (a.rgb * 0.8 + 0.25) * warm * 1.25;
+	EMISSION = bounce + rm * warm + (1.0 - gl) * n.a * lit * (a.rgb * 0.8 + 0.25) * warm * 1.25;
 }

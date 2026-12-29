@@ -170,10 +170,21 @@ func phone() -> void:
 	if busy and G.missions.act.get("side", false): it.append({"t": "GIVE UP THIS JOB", "s": "", "f": func(): G.hud.close_menu(); G.missions.fail("You packed it in")})
 	if not busy:
 		it.append({"t": "LONGRIDGE CABS", "s": "Taxi fares", "f": func(): taxi()}); it.append({"t": "STREET RACE", "s": "3 rivals, up to £2,500", "f": func(): race_menu()})
+	if not busy: it.append({"t": "CATCH A TAXI", "s": "Longridge, Grimsargh, the party", "f": func(): travel()})
 	it.append({"t": "EXPORT LIST", "s": "%d left to find" % G.data.export.size(), "f": func(): exports()}); it.append({"t": "SPOTTED IN LONGRIDGE", "s": "Local gossip", "f": func(): feed()})
 	if G.data.owned.size() > 0: it.append({"t": "MECHANIC", "s": "Bring me a car  £100", "f": func(): mech()})
 	var o: int = 1 - int(G.data.who); it.append({"t": "SWITCH TO " + G.WHO[o][0], "s": "", "f": func(): swap(o)})
 	G.hud.menu("PHONE", "%02d:%02d   ·   %s" % [int(G.hour), int(fmod(G.hour, 1) * 60), "Danny Dobson" if int(G.data.who) == 0 else "Shaz Eccles"], it)
+func travel() -> void:
+	if G.player.car or G.wanted > 0: G.hud.close_menu(); G.toast.emit("Get out of the car first" if G.player.car else "No taxi will stop with the law about", false); return
+	var it := []; for q in [["LONGRIDGE", "Berry Lane", "lon", 12], ["GRIMSARGH", "The village green", "grim", 12], ["MAYHEM LODGE", "The party on Carbis Avenue", "party", 14], ["RIDGE TOP", "Holiday park and beer tent", "park", 15]]:
+		if G.player.global_position.distance_to(G.spots[q[2]][0]) > 260: it.append({"t": q[0], "s": "%s   £%d" % [q[1], q[3]], "f": func(): go_to(q[2], q[3])})
+	G.hud.menu("CATCH A TAXI", "Or drive it yourself: Preston Road runs all the way.", it, phone)
+func go_to(k: String, c: int) -> void:
+	if not G.garage.buy(c): return
+	G.hud.close_menu(); await G.hud.fade(1); G.hour = fmod(G.hour + .25, 24.0); G.player.teleport(G.spots[k][0]); G.player.yaw = G.spots[k][1]; var t := 0.0
+	while t < 9.0 and G.world.near_missing(G.player.global_position, 420) > 0: await get_tree().create_timer(.1).timeout; t += .1
+	G.hud.fade(0)
 func swap(o: int) -> void:
 	if not G.missions.act.is_empty(): G.toast.emit("Finish the job first", false); return
 	if G.wanted > 0: G.toast.emit("Lose the law first", false); return
@@ -300,11 +311,13 @@ func feed_tick(dt: float) -> void:
 func context() -> String:
 	if G.garage.inside: return ""
 	if can_sell(): return "EXPORT"
-	var tc: String = G.camp.ctx(); if tc != "": return tc
+	var tc: String = G.camp.ctx(); if tc == "": tc = G.party.ctx()
+	if tc != "": return tc
 	return "ROB IT" if not rob_sign().is_empty() else ""
 func interact() -> bool:
 	if can_sell(): sell(); return true
 	if G.camp.ctx() != "": G.camp.interact(); return true
+	if G.party.ctx() != "": G.party.interact(); return true
 	var s := rob_sign(); if not s.is_empty(): start_rob(s); return true
 	return false
 func _process(dt: float) -> void:

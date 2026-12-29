@@ -28,20 +28,45 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS; set_anchors_preset(PRESET_FULL_RECT); mouse_filter = MOUSE_FILTER_IGNORE
 	var f := SystemFont.new(); f.font_names = PackedStringArray(["Roboto Condensed", "sans-serif-condensed", "Roboto", "Inter Display", "Liberation Sans Narrow", "sans-serif"]); f.font_weight = 500; f.font_stretch = 85; font = f
 	var b := SystemFont.new(); b.font_names = f.font_names; b.font_weight = 800; b.font_stretch = 80; bold = b
-	mapt = ImageTexture.create_from_image(Image.load_from_file("res://data/map.png")) if not ResourceLoader.exists("res://data/map.png") else load("res://data/map.png")
+	gmapt = load("res://data/gw/map.png"); mapt = ImageTexture.create_from_image(Image.load_from_file("res://data/map.png")) if not ResourceLoader.exists("res://data/map.png") else load("res://data/map.png")
 	mm.color = Color(0, 0, 0, 0); mm.mouse_filter = MOUSE_FILTER_IGNORE; mm.visible = false; mm.show_behind_parent = true; add_child(mm)
 	G.toast.connect(func(t, big_): toasts.append([t, 4.5 if big_ else 3.0]); if toasts.size() > 4: toasts.pop_front())
 	th = Theme.new(); th.default_font = font; th.default_font_size = 24
 	var sb := func(c: Color, bc := Color(0, 0, 0, 0)) -> StyleBoxFlat: var s := StyleBoxFlat.new(); s.bg_color = c; s.set_corner_radius_all(6); s.set_content_margin_all(14); s.border_color = bc; s.border_width_left = 4 if bc.a > 0 else 0; return s
 	th.set_stylebox("panel", "PanelContainer", sb.call(Color(.035, .04, .055, .93))); th.set_stylebox("normal", "Button", sb.call(Color(.10, .115, .15, .95))); th.set_stylebox("hover", "Button", sb.call(Color(.14, .16, .20, .97), GOLD)); th.set_stylebox("pressed", "Button", sb.call(Color(.30, .23, .07, 1), GOLD)); th.set_stylebox("focus", "Button", StyleBoxEmpty.new()); th.set_color("font_color", "Button", Color(.95, .95, .95))
 func loading(p: float) -> void: set_deferred("size", get_viewport_rect().size); load_p = p; queue_redraw()
+var rst := false
+signal chosen(at: int)
+var choosing := false; var ctex: Array = []; var gmapt: Texture2D
+func choose() -> int: # where shall we start?
+	var ar := OS.get_cmdline_user_args(); if "--test" in ar and not "ask" in ar: return 1 if "at1" in ar else (2 if "at2" in ar else 0)
+	await get_tree().process_frame; set_deferred("size", get_viewport_rect().size); choosing = true
+	for f in ["lon", "grim", "party"]: ctex.append(load("res://data/gw/start_%s.jpg" % f) if ResourceLoader.exists("res://data/gw/start_%s.jpg" % f) else null)
+	if G.data.set.get("upd", true): Upd.check() # not waited for: pick a place whenever you like
+	else: Upd.state = "off"
+	queue_redraw(); var r: int = await chosen; ctex.clear(); return r
+func card(i: int) -> Rect2: var z := size; var g := 18 * S; var w := minf(z.x * .30, (z.x - ins * 2 - 60 * S - g * 2) / 3); var h := z.y * .58; return Rect2(z.x / 2 + (i - 1) * (w + g) - w / 2, z.y * .25, w, h)
+func pick(p: Vector2) -> void:
+	for i in 3: if card(i).has_point(p): Sfx.ui("click"); choosing = false; chosen.emit(i); return
+func draw_choice() -> void:
+	var z := size; var cx := z.x / 2; draw_rect(Rect2(Vector2.ZERO, z), Color(.03, .035, .05)); if mapt: var k := z.x * 1.15; draw_texture_rect(mapt, Rect2(cx - k / 2, z.y / 2 - k * .48, k, k), false, Color(1, 1, 1, .10))
+	txt("LTA", Vector2(cx, z.y * .125), 72, GOLD, HORIZONTAL_ALIGNMENT_CENTER); txt("Where do you want to start?", Vector2(cx, z.y * .20), 30, Color(.95, .95, .95), HORIZONTAL_ALIGNMENT_CENTER)
+	for i in 3:
+		var q := card(i); draw_rect(q.grow(3 * S), GOLD); draw_rect(q, Color(.08, .10, .13)); var t: Texture2D = ctex[i]
+		if t: var a := q.size.x / q.size.y; var ts := t.get_size(); var sw := minf(ts.x, ts.y * a); var sh := sw / a; draw_texture_rect_region(t, q, Rect2((ts.x - sw) / 2, (ts.y - sh) * .5, sw, sh))
+		draw_rect(Rect2(q.position.x, q.end.y - 78 * S, q.size.x, 78 * S), Color(0, 0, 0, .68)); txt(["LONGRIDGE", "GRIMSARGH", "MAYHEM LODGE"][i], Vector2(q.get_center().x, q.end.y - 41 * S), 31, GOLD, HORIZONTAL_ALIGNMENT_CENTER, null, q.size.x * .93); txt(["Berry Lane, story jobs and shops", "The village green and The Plough", "The party on Carbis Avenue. Bring nothing"][i], Vector2(q.get_center().x, q.end.y - 14 * S), 20, Color(.92, .92, .92), HORIZONTAL_ALIGNMENT_CENTER, font, q.size.x * .95)
+	txt(Upd.line(), Vector2(cx, z.y * .965), 20, Color(1, .85, .45) if Upd.state in ["getting", "ready"] else Color(.55, .57, .62), HORIZONTAL_ALIGNMENT_CENTER, font)
+	if Upd.state == "getting": var w := z.x * .34; var f := clampf(float(Upd.done()) / maxf(Upd.size, 1), 0, 1); draw_rect(Rect2(cx - w / 2, z.y * .978, w, 6 * S), Color(.15, .16, .19)); draw_rect(Rect2(cx - w / 2, z.y * .978, w * f, 6 * S), GOLD)
+	txt("All joined by the real Preston Road. Taxis run between them.", Vector2(cx, z.y * .92), 20, Color(.72, .74, .78), HORIZONTAL_ALIGNMENT_CENTER, font)
 func start() -> void:
 	ready_ = true; mm.visible = true; queue_redraw()
-	if int(G.data.mission) == 0:
+	if G.main.start_at == 1: big("GRIMSARGH", GOLD, 3.5, "The village green"); G.toast.emit("Follow Preston Road for Longridge. The party is on Carbis Avenue", true)
+	elif G.main.start_at == 2: big("MAYHEM LODGE", GOLD, 3.5, "Carbis Avenue, Grimsargh"); G.toast.emit("Front door's open. Guns are in the back room", true)
+	elif int(G.data.mission) == 0:
 		big("LTA", GOLD, 3.5, "Longridge, Lancashire"); G.toast.emit("Walk to the orange ring and talk to Our Kev", true)
 	if G.crashed_last():
 		G.crumb("reading report")
-		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  1.3.0 " + RenderingServer.get_current_rendering_method(), [])
+		menu("LTA STOPPED LAST TIME", "Screenshot this and send it to Claude:\n\n" + G.last_run + "\n\n" + ("" if G.last_run.ends_with("reading report") else G.exit_info()) + "\n\n" + OS.get_model_name() + "  ·  " + RenderingServer.get_video_adapter_name() + "  ·  " + Upd.ver() + " " + RenderingServer.get_current_rendering_method(), [])
 		G.crumb("playing")
 func on_vehicle(_v: bool) -> void: touches.clear(); fire = false; move = Vector2.ZERO; steer = 0; gas = 0; brake = 0; hand = false; nos = false; aim = false
 var subt := ""; var sub_t := 0.0; var hide_ui := false; var wheel := false; var wt := 0; var ws := ""; var vig: GradientTexture2D
@@ -74,6 +99,9 @@ func hit_btn(p: Vector2) -> String:
 	for k in btns: if p.distance_to(btns[k][0]) < btns[k][1] * 1.18: return k
 	return ""
 func _input(e: InputEvent) -> void:
+	if choosing:
+		if e is InputEventScreenTouch and e.pressed: pick(e.position)
+		return
 	if not ready_ or mapv: return
 	if menu_ or pause_: return
 	if hide_ui: return
@@ -136,7 +164,11 @@ func keys(e: InputEventKey) -> void:
 	elif e.keycode == KEY_CTRL: fire = false
 func _process(dt: float) -> void:
 	size = get_viewport_rect().size; position = Vector2.ZERO; fade_ = move_toward(fade_, fade_to, dt * 3.2)
-	if not ready_: queue_redraw(); return
+	if not ready_:
+		queue_redraw()
+		if choosing and Upd.state == "ready" and not rst: rst = true; await get_tree().create_timer(1.2).timeout; if choosing: Upd.restart()
+		return
+	if Upd.state == "ready" and not rst: rst = true; G.toast.emit("Version %s is ready. It starts next time you open LTA" % Upd.next_.get("name", ""), true)
 	if mapv: mm.visible = false; queue_redraw(); return
 	layout(); var sz := 200 * S; mm.size = Vector2(sz, sz); mm.position = Vector2(ins + 22 * S, 22 * S); mm.visible = not G.garage.inside and not mapv
 	var p: Vector3 = G.player.global_position; var car = G.player.car; var ang: float = G.player.yaw; zoom_ = (.045 if not car else .055 + clampf(car.linear_velocity.length() / 40, 0, 1) * .045)
@@ -184,6 +216,7 @@ func star(c: Vector2, r: float, col: Color) -> void:
 	draw_colored_polygon(p, col)
 func _draw() -> void:
 	var z := size; S = z.y / 720.0; var cx := z.x / 2
+	if choosing: draw_choice(); return
 	if not ready_:
 		draw_rect(Rect2(Vector2.ZERO, z), Color(.03, .035, .05)); if mapt: var k := z.x * 1.15; draw_texture_rect(mapt, Rect2(cx - k / 2, z.y / 2 - k * .48, k, k), false, Color(1, 1, 1, .16))
 		txt("LTA", Vector2(cx, z.y * .47), 210, GOLD, HORIZONTAL_ALIGNMENT_CENTER); txt("LONGRIDGE THEFT AUTO", Vector2(cx, z.y * .55), 34, Color(.9, .9, .92), HORIZONTAL_ALIGNMENT_CENTER); var w := 520 * S; draw_rect(Rect2(cx - w / 2, z.y * .8, w, 5 * S), Color(1, 1, 1, .14)); draw_rect(Rect2(cx - w / 2, z.y * .8, w * load_p, 5 * S), GOLD)
@@ -215,7 +248,7 @@ func _draw() -> void:
 		var c := z / 2; var sp = (9 + P.cd * 40) * S; var col := Color(1, .25, .2) if P.find_target(P.wp().rng, .16) else Color(1, 1, 1, .8)
 		if P.aim_t > 0 or aim: for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]: draw_line(c + d * sp, c + d * (sp + 9 * S), col, 2.4 * S)
 		draw_circle(c, 2 * S, col); if hit > 0: for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]: draw_line(c + d * 8 * S, c + d * 17 * S, Color.WHITE, 3 * S)
-	if street_t > 0 and not G.garage.inside: var al := clampf(street_t, 0, 1); txt(street, Vector2(mm.position.x + mm.size.x + 22 * S, 52 * S), 32, Color(1, 1, 1, al)); txt("Longridge", Vector2(mm.position.x + mm.size.x + 22 * S, 76 * S), 20, Color(.8, .82, .86, al), HORIZONTAL_ALIGNMENT_LEFT, font)
+	if street_t > 0 and not G.garage.inside: var al := clampf(street_t, 0, 1); txt(street, Vector2(mm.position.x + mm.size.x + 22 * S, 52 * S), 32, Color(1, 1, 1, al)); txt(("Grimsargh" if G.area(G.player.global_position) == "grim" else "Longridge"), Vector2(mm.position.x + mm.size.x + 22 * S, 76 * S), 20, Color(.8, .82, .86, al), HORIZONTAL_ALIGNMENT_LEFT, font)
 	if obj != "": 
 		var t := obj; var ob: Dictionary = G.missions.ob; if ob.get("t") == "race": t += "   %d / %d" % [ob.get("i", 0) + 1, ob.pts.size()]
 		if ob.get("t") == "kill": t += "   (%d left)" % G.missions.foes
@@ -278,7 +311,12 @@ func draw_mini(a: float) -> void:
 	var c := mm.position + mm.size / 2; var R := mm.size.x / 2 * .95; var zoom: float = zoom_; var k := mm.size.x / (2800.0 * zoom * 2); var p: Vector3 = G.player.global_position
 	var pg := PackedVector2Array(); var uv := PackedVector2Array(); var c0 := Vector2((p.x + 1400) / 2800, (p.z + 1400) / 2800)
 	for i in 40: var v := Vector2.RIGHT.rotated(TAU * i / 40); pg.append(c + v * R); uv.append(c0 + v.rotated(-a) * zoom_ * .95)
-	draw_circle(c, mm.size.x / 2, Color(.02, .02, .02, .92)); draw_colored_polygon(pg, Color.WHITE, uv, mapt)
+	draw_circle(c, mm.size.x / 2, Color(.02, .02, .02, .92)); 
+	if absf(p.x) < 1330 and p.z > -1330 and p.z < 1200: draw_colored_polygon(pg, Color.WHITE, uv, mapt)
+	else:
+		uv.clear(); var rc: Rect2 = G.GRIM; var tx := gmapt; if p.z < 1200: rc = Rect2(-1400, -1400, 2800, 2800); tx = mapt
+		for i in 40: var v := Vector2.RIGHT.rotated(TAU * i / 40).rotated(-a) * zoom_ * .95 * 2800.0; uv.append(Vector2((p.x + v.x - rc.position.x) / rc.size.x, (p.z + v.y - rc.position.y) / rc.size.y).clamp(Vector2(.001, .001), Vector2(.999, .999)))
+		draw_colored_polygon(pg, Color.WHITE, uv, tx)
 	var f := func(q: Vector3) -> Vector2: return Vector2(q.x - p.x, q.z - p.z).rotated(a) * k
 	var rt: PackedVector3Array = G.missions.route; var pr := Vector2.INF
 	for i in rt.size():
@@ -290,6 +328,7 @@ func draw_mini(a: float) -> void:
 		var q: Vector2 = f.call(w); if q.length() > R - 6 * S: if not edge: return
 		q = q.limit_length(R - 6 * S); draw_circle(c + q, (r + 1.5) * S, Color(0, 0, 0, .8)); draw_circle(c + q, r * S, col); if lab != "": txt(lab, c + q + Vector2(0, 6 * S), 15, Color(0, 0, 0), HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 2: blip.call(G.garage.door_pos(i), Color(.3, .75, 1), 8, false, "G")
+	blip.call(G.party.o, Color(1, .35, .8), 7.5, false, "P")
 	blip.call(G.life.yard, Color(.2, 1, .75), 7, false, "£")
 	if G.life.heli.on: blip.call(G.life.heli.global_position, Color(.3, .55, 1), 8, true, "H")
 	for o in G.life.rivals: if is_instance_valid(o): blip.call(o.global_position, Color(1, .35, .7), 6, true)
@@ -314,7 +353,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventScreenDrag:
 		mt[e.index] = e.position
 		if mt.size() >= 2:
-			var k: Array = mt.keys(); var o: Vector2 = mt[k[0] if k[1] == e.index else k[1]]; var d0: float = o.distance_to(e.position - e.relative); var d1: float = o.distance_to(e.position); map_z = clampf(map_z * d1 / maxf(d0, 1), size.y / 2900.0, size.y / 260.0)
+			var k: Array = mt.keys(); var o: Vector2 = mt[k[0] if k[1] == e.index else k[1]]; var d0: float = o.distance_to(e.position - e.relative); var d1: float = o.distance_to(e.position); map_z = clampf(map_z * d1 / maxf(d0, 1), size.y / 6400.0, size.y / 260.0)
 		else: map_c -= e.relative / map_z
 		map_moved += e.relative.length()
 	elif e is InputEventScreenTouch:
@@ -325,14 +364,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			mt.erase(e.index)
 			if map_moved < 14 * S:
 				if e.position.x > size.x - 130 * S - ins and e.position.y < 110 * S: mapv = false; mt.clear(); get_tree().paused = false; return
-				if e.position.x > size.x - 130 * S - ins and e.position.y > size.y - 220 * S: map_z = clampf(map_z * (1.4 if e.position.y < size.y - 110 * S else .71), size.y / 2900.0, size.y / 260.0); return
+				if e.position.x > size.x - 130 * S - ins and e.position.y > size.y - 220 * S: map_z = clampf(map_z * (1.4 if e.position.y < size.y - 110 * S else .71), size.y / 6400.0, size.y / 260.0); return
 				var w = (e.position - size / 2) / map_z + map_c; var r := G.nearest_road(Vector3(w.x, 0, w.y), 2)
 				if G.missions.has_way and m2s(Vector2(G.missions.waypoint.x, G.missions.waypoint.z)).distance_to(e.position) < 26 * S: G.missions.has_way = false
 				elif r.e >= 0: G.missions.waypoint = r.pos; G.missions.has_way = true; Sfx.ui("click")
 				G.missions.route = G.route(G.player.global_position, G.missions.tgt if G.missions.has_tgt else G.missions.waypoint) if G.missions.has_tgt or G.missions.has_way else PackedVector3Array()
 	elif e is InputEventKey and e.pressed and e.keycode in [KEY_M, KEY_ESCAPE]: mapv = false; get_tree().paused = false
 func draw_map() -> void:
-	var z := size; draw_rect(Rect2(Vector2.ZERO, z), Color(.19, .225, .18)); var o := m2s(Vector2(-1400, -1400)); draw_texture_rect(mapt, Rect2(o, Vector2.ONE * 2800 * map_z), false); var rt: PackedVector3Array = G.missions.route; for i in rt.size() - 1: draw_line(m2s(Vector2(rt[i].x, rt[i].z)), m2s(Vector2(rt[i + 1].x, rt[i + 1].z)), Color(.75, .3, 1), 6 * S, true)
+	var z := size; draw_rect(Rect2(Vector2.ZERO, z), Color(.19, .225, .18)); draw_texture_rect(gmapt, Rect2(m2s(G.GRIM.position), G.GRIM.size * map_z), false); var o := m2s(Vector2(-1400, -1400)); draw_texture_rect_region(mapt, Rect2(o, Vector2(2800, 2606) * map_z), Rect2(0, 0, mapt.get_width(), mapt.get_height() * 2606.0 / 2800.0)); if false: draw_texture_rect(mapt, Rect2(o, Vector2.ONE * 2800 * map_z), false); var rt: PackedVector3Array = G.missions.route; for i in rt.size() - 1: draw_line(m2s(Vector2(rt[i].x, rt[i].z)), m2s(Vector2(rt[i + 1].x, rt[i + 1].z)), Color(.75, .3, 1), 6 * S, true)
 	if map_z > .42 * S:
 		var used: Array = []
 		for e in G.edges:
@@ -344,13 +383,14 @@ func draw_map() -> void:
 			draw_set_transform(c, an); txt(e.n, Vector2(0, 6 * S), 17, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, font); draw_set_transform(Vector2.ZERO)
 	var bl := func(p: Vector3, col: Color, t: String): var q := m2s(Vector2(p.x, p.z)); draw_circle(q, 13 * S, Color(0, 0, 0, .85)); draw_circle(q, 11 * S, col); txt(t, q + Vector2(0, 7 * S), 18, Color.BLACK, HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 2: bl.call(G.garage.door_pos(i), Color(.3, .75, 1), "G")
+	bl.call(G.party.o, Color(1, .35, .8), "P")
 	bl.call(G.life.yard, Color(.2, 1, .75), "£")
 	for s in G.missions.shops: bl.call(s.p, {"guns": Color(1, .3, .25), "crate": Color(1, .3, .25), "spray": Color(.75, .45, 1), "pies": Color(1, .55, .5)}.get(s.t, Color(.5, .95, .55)), {"guns": "!", "crate": "!", "spray": "S", "pies": "A", "clothes": "C"}.get(s.t, "F"))
 	if G.missions.starts.visible: bl.call(G.missions.starts.position, Color(1, .5, .15), "K")
 	if G.missions.has_tgt: bl.call(G.missions.tgt, GOLD, "X")
 	if G.missions.has_way: bl.call(G.missions.waypoint, Color(.8, .4, 1), "")
 	var pq := m2s(Vector2(G.player.global_position.x, G.player.global_position.z)); var t := PackedVector2Array(); for v in [Vector2(0, -18), Vector2(12, 13), Vector2(0, 6), Vector2(-12, 13)]: t.append(pq + v.rotated(-G.player.yaw) * S)
-	draw_colored_polygon(t, Color.WHITE); draw_rect(Rect2(0, 0, z.x, 58 * S), Color(0, 0, 0, .55)); txt("LONGRIDGE", Vector2(ins + 26 * S, 42 * S), 34, GOLD); txt("G  Tunnel garage     £  Export yard     K  Job     A  Andertons     !  Guns     S  Respray     C  Clothes     F  Food     Tap a road to set a route", Vector2(ins + 230 * S, 38 * S), 19, Color(.9, .9, .9), HORIZONTAL_ALIGNMENT_LEFT, font, z.x - 420 * S - ins)
+	draw_colored_polygon(t, Color.WHITE); draw_rect(Rect2(0, 0, z.x, 58 * S), Color(0, 0, 0, .55)); txt("GRIMSARGH" if G.area(G.player.global_position) == "grim" else "LONGRIDGE", Vector2(ins + 26 * S, 42 * S), 34, GOLD); txt("G  Tunnel garage     £  Export yard     K  Job     A  Andertons     !  Guns     S  Respray     C  Clothes     F  Food     P  Party     Tap a road to set a route", Vector2(ins + 230 * S, 38 * S), 19, Color(.9, .9, .9), HORIZONTAL_ALIGNMENT_LEFT, font, z.x - 420 * S - ins)
 	txt("✕", Vector2(z.x - ins - 50 * S, 44 * S), 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER); for q in [["+", 165], ["−", 65]]: var c := Vector2(z.x - ins - 60 * S, z.y - q[1] * S); draw_circle(c, 36 * S, Color(0, 0, 0, .6)); txt(q[0], c + Vector2(0, 14 * S), 44, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	txt("© OpenStreetMap contributors · Contains OS data © Crown copyright and database right 2020 · © Environment Agency 2022 (OGL) · People: MakeHuman (CC0)", Vector2(ins + 14 * S, z.y - 10 * S), 14, Color(1, 1, 1, .7), HORIZONTAL_ALIGNMENT_LEFT, font)
 # ---- menus
@@ -385,6 +425,6 @@ func show_settings() -> void:
 	menu("PAUSED", "%d cars nicked   ·   %.1f km driven   ·   mission %d of 8" % [st.stolen, st.km, mini(int(G.data.mission) + 1, 8)], [
 		{"t": "RESUME", "s": "", "f": func(): toggle_pause()}, {"t": "MAP", "s": "", "f": func(): close_menu(); pause_.queue_free(); pause_ = null; get_tree().paused = false; open_map()},
 		{"t": "GRAPHICS", "s": ["LOW", "MEDIUM", "HIGH", "ULTRA"][int(s.gfx)], "f": func(): cyc.call("gfx", 4)}, {"t": "TRAFFIC AND PEOPLE", "s": ["QUIET", "BUSY", "PACKED"][int(s.get("busy", 1))], "f": func(): s.busy = (int(s.get("busy", 1)) + 1) % 3; show_settings()}, {"t": "STEERING", "s": ["STICK", "BUTTONS", "TILT"][int(s.steer)], "f": func(): cyc.call("steer", 3)},
-		{"t": "LOOK SPEED", "s": "%.1f" % s.sens, "f": func(): s.sens = fmod(s.sens + .25 - .5, 2.0) + .5; show_settings()}, {"t": "SOUND", "s": "%d%%" % int(s.vol * 100), "f": func(): s.vol = 0.0 if s.vol >= 1 else s.vol + .25; G.main.apply_gfx(); show_settings()}, {"t": "RADIO VOLUME", "s": "%d%%" % int(s.music * 100), "f": func(): s.music = 0.0 if s.music >= 1 else s.music + .2; show_settings()},
+		{"t": "UPDATE ITSELF", "s": "ON" if s.get("upd", true) else "OFF", "f": func(): s.upd = not s.get("upd", true); show_settings()}, {"t": "LOOK SPEED", "s": "%.1f" % s.sens, "f": func(): s.sens = fmod(s.sens + .25 - .5, 2.0) + .5; show_settings()}, {"t": "SOUND", "s": "%d%%" % int(s.vol * 100), "f": func(): s.vol = 0.0 if s.vol >= 1 else s.vol + .25; G.main.apply_gfx(); show_settings()}, {"t": "RADIO VOLUME", "s": "%d%%" % int(s.music * 100), "f": func(): s.music = 0.0 if s.music >= 1 else s.music + .2; show_settings()},
 		{"t": "VIBRATION", "s": "ON" if s.get("vib", false) else "OFF", "f": func(): s.vib = not s.get("vib", false); show_settings()}, {"t": "SKIP TIME", "s": "+3 hours", "f": func(): G.hour = fmod(G.hour + 3, 24); G.world.sky_t = 0}, {"t": "CHANGE WEATHER", "s": "", "f": func(): G.world.wx = -1}, {"t": "ABANDON MISSION", "s": "", "f": func(): G.missions.fail("Couldn't be bothered"); toggle_pause()}, {"t": "START AGAIN", "s": "Wipes your save", "f": func(): wipe()}])
 func wipe() -> void: menu("START AGAIN?", "Every car, every pound, gone.", [{"t": "YES, WIPE IT", "s": "", "f": func(): DirAccess.remove_absolute("user://save.json"); G.data.money = 750; G.data.owned = []; G.data.mission = 0; G.data.weapons = {"fists": 1, "pistol": 72, "smg": 180, "shotgun": 24}; G.save_game(); get_tree().paused = false; get_tree().quit()}], show_settings)

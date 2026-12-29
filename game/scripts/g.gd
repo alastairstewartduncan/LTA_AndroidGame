@@ -17,7 +17,7 @@ var hud: Control
 var traffic: Node
 var missions: Node
 var garage: Node3D
-var camp: Node3D; var life: Node3D
+var camp: Node3D; var party: Node3D; var life: Node3D
 var cars: Dictionary = {}
 var people: Dictionary = {}
 var clips := {}
@@ -50,7 +50,11 @@ const PUSH := {"hyper": 13.5, "lm": 13.0, "volt": 15.5, "supercar": 11.0, "coupe
 const BOATS := []
 const SAILS := []
 var spots := {}                # where you start, and the holiday park
-func area(_p: Vector3) -> String: return "lon"
+var xi := {}; var xh: PackedFloat32Array; var xg: PackedByteArray; var xf: PackedFloat32Array   # Grimsargh and the road to it: ground kept square by square, and a coarse survey of the country round about
+var town_nodes := 0
+const GRIM := Rect2(-4200, 1200, 4200, 3400)
+func town(x: float, z: float) -> bool: return x >= -1800 and x < 1800 and z >= -1800 and z < 1800
+func area(p: Vector3) -> String: return "grim" if p.z > 2050 or (p.z > 1500 and p.x < -900) else "lon"
 func water_y(_x: float, _z: float) -> float: return -999.0 # the reservoirs are fenced off
 const WHO := [["DANNY", "m1"], ["SHAZ", "f1"]]
 const WEAPONS := {
@@ -87,8 +91,14 @@ var last_run := ""
 var crumbs: Array = []
 func crumb(t: String) -> void: # tiny black box: survives a hard crash, shown on the next start
 	crumbs.append("%.1fs %s" % [Time.get_ticks_msec() / 1000.0, t]); if crumbs.size() > 7: crumbs.pop_front()
+	note()
+var beat_s := "not started playing"
+func note() -> void:
 	var f := FileAccess.open("user://crumb.txt", FileAccess.WRITE)
-	if f: f.store_string("\n".join(crumbs)); f.close()
+	if f: f.store_string(beat_s + "\n" + "\n".join(crumbs)); f.close()
+func beat() -> void: # every five seconds in play: how long, where, how fast and how full
+	if not crumbs.is_empty() and crumbs[-1].ends_with("clean"): return
+	beat_s = "Last seen at %ds, %d fps, %d MB + %d MB video, %s, %s" % [Time.get_ticks_msec() / 1000, Engine.get_frames_per_second(), OS.get_static_memory_usage() / 1048576, int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)) / 1048576, "driving " + player.car.kind if player and player.car else "on foot", str(Vector3i(player.global_position)) if player else ""]; note()
 func crashed_last() -> bool: return last_run != "" and not last_run.ends_with("clean")
 func exit_info() -> String: # ask Android why the previous run ended
 	if not Engine.has_singleton("AndroidRuntime"): return ""
@@ -118,6 +128,26 @@ func trace_words(by: PackedByteArray) -> String: # readable names out of the cra
 		if out.size() >= 14: break
 	return "\n".join(out)
 func jload(p: String) -> Variant: return JSON.parse_string(FileAccess.get_file_as_string(p))
+func add_edge(e: Dictionary, a: int, b: int, p: PackedVector3Array, l: float) -> void:
+	var k := edges.size(); edges.append({"n": e.n, "c": e.c, "w": e.w, "u": e.u, "a": a, "b": b, "p": p, "l": l})
+	adj[a].append(k); adj[b].append(k); astar.connect_points(a, b)
+	for i in p.size() - 1:
+		var n := int(p[i].distance_to(p[i + 1]) / 20.0) + 1
+		for j in n + 1:
+			var q := p[i].lerp(p[i + 1], float(j) / n); var key := Vector2i(floori(q.x / 50.0), floori(q.z / 50.0))
+			if not egrid.has(key): egrid[key] = {}
+			egrid[key][k] = true
+func add_grimsargh() -> void: # the village's own ground and roads, joined to Preston Road where the town stops
+	var xc: Array = jload("res://data/gw/cells.json"); for i in xc.size(): xi[Vector2i(int(xc[i][0]), int(xc[i][1]))] = i
+	xh = FileAccess.get_file_as_bytes("res://data/gw/height.bin").to_float32_array(); xg = FileAccess.get_file_as_bytes("res://data/gw/ground.bin"); xf = FileAccess.get_file_as_bytes("res://data/gw/far.bin").to_float32_array()
+	var r: Dictionary = jload("res://data/gw/roads.json"); var at := []
+	for i in r.nodes.size():
+		if r.join.has(str(i)): at.append(int(r.join[str(i)])); continue
+		var v = r.nodes[i]; at.append(nodes.size()); astar.add_point(nodes.size(), Vector3(v[0], v[1], v[2])); nodes.append(Vector3(v[0], v[1], v[2])); adj.append([])
+	for e in r.edges:
+		var p := PackedVector3Array(); for i in range(0, e.p.size(), 3): p.append(Vector3(e.p[i], e.p[i + 1], e.p[i + 2]))
+		var l := 0.0; for i in p.size() - 1: l += p[i].distance_to(p[i + 1])
+		add_edge(e, at[int(e.a)], at[int(e.b)], p, l)
 func load_data() -> void:
 	hf = FileAccess.get_file_as_bytes("res://data/height.bin").to_float32_array()
 	var r: Dictionary = jload("res://data/roads.json")
@@ -128,14 +158,8 @@ func load_data() -> void:
 		for i in range(0, e.p.size(), 3): p.append(Vector3(e.p[i], e.p[i + 1], e.p[i + 2]))
 		var l := 0.0
 		for i in p.size() - 1: l += p[i].distance_to(p[i + 1])
-		var k := edges.size(); edges.append({"n": e.n, "c": e.c, "w": e.w, "u": e.u, "a": int(e.a), "b": int(e.b), "p": p, "l": l})
-		adj[int(e.a)].append(k); adj[int(e.b)].append(k); astar.connect_points(int(e.a), int(e.b))
-		for i in p.size() - 1:
-			var n := int(p[i].distance_to(p[i + 1]) / 20.0) + 1
-			for j in n + 1:
-				var q := p[i].lerp(p[i + 1], float(j) / n); var key := Vector2i(floori(q.x / 50.0), floori(q.z / 50.0))
-				if not egrid.has(key): egrid[key] = {}
-				egrid[key][k] = true
+		add_edge(e, int(e.a), int(e.b), p, l)
+	town_nodes = nodes.size(); add_grimsargh()
 	# streets that lead somewhere (prune cul-de-sacs, keep the through roads that leave town)
 	var deg := {}; for i in nodes.size(): deg[i] = adj[i].size()
 	for e in edges: e["core"] = e.c != "V"
@@ -161,13 +185,21 @@ func load_data() -> void:
 	for n in ["town", "water", "leaf", "paint", "trim", "wheel", "glass", "person", "hills"]: mats[n] = sm.call(n)
 	for t in [["alb", "alb"], ["nra", "nra"]]:
 		var im: Array[Image] = []; im.assign(load("res://data/%s.res" % t[0]).get_meta("imgs"))
-		var ta := Texture2DArray.new(); ta.create_from_images(im); mats.town.set_shader_parameter(t[1], ta)
-	mats.leaf.set_shader_parameter("tex", load("res://data/leaf.res"))
+		var ta := Texture2DArray.new(); ta.create_from_images(im); mats.town.set_shader_parameter(t[1], ta); if t[0] == "alb": mats.hills.set_shader_parameter("alb", ta)
+	mats.leaf.set_shader_parameter("tex", load("res://data/trees/veg.res"))
 	for n in cars.cars: meshes[n] = load("res://data/cars/%s.res" % n)
 	for n in cars.wheels: meshes["wheel_" + n] = load("res://data/cars/wheel_%s.res" % n)
 	for n in people.people: meshes["p_" + n] = load("res://data/people/%s.res" % n); meshes["q_" + n] = load("res://data/people/%s_far.res" % n)
 	var pa: Array[Image] = []; pa.assign(load("res://data/people/atlas.res").get_meta("imgs")); var pt := Texture2DArray.new(); pt.create_from_images(pa); mats.person.set_shader_parameter("atlas", pt)
 func height(x: float, z: float) -> float:
+	if z >= 1200.0 and x < 400.0:
+		var ck := Vector2i(floori(x / 200.0), floori(z / 200.0)); var xk: int = xi.get(ck, -1)
+		if xk >= 0:
+			var gx := (x - ck.x * 200.0) / 5.0; var gz := (z - ck.y * 200.0) / 5.0; var a := mini(int(gx), 39); var b := mini(int(gz), 39); gx -= a; gz -= b; var o := xk * 1681 + b * 41 + a
+			return lerpf(lerpf(xh[o], xh[o + 1], gx), lerpf(xh[o + 41], xh[o + 42], gx), gz)
+		if not town(x, z) and x > -5200.0 and z < 6000.0 and xf.size() > 0:
+			var fx2 := (x + 5200.0) / 50.0; var fz2 := (z - 1000.0) / 50.0; var a2 := mini(int(fx2), 111); var b2 := mini(int(fz2), 99); fx2 -= a2; fz2 -= b2; var o2 := b2 * 113 + a2
+			return lerpf(lerpf(xf[o2], xf[o2 + 1], fx2), lerpf(xf[o2 + 113], xf[o2 + 114], fx2), fz2)
 	var fx := clampf((x + HM) / HS, 0, hn - 1.001); var fz := clampf((z + HM) / HS, 0, hn - 1.001); var i := int(fx); var j := int(fz); fx -= i; fz -= j
 	return lerpf(lerpf(hf[j * hn + i], hf[j * hn + i + 1], fx), lerpf(hf[(j + 1) * hn + i], hf[(j + 1) * hn + i + 1], fx), fz)
 func edges_near(p: Vector3, r := 1) -> Dictionary:

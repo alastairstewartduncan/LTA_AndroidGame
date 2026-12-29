@@ -7,24 +7,29 @@ var holes: MultiMesh; var hi := 0
 var skids: MultiMesh; var si := 0
 var fxp: Array = []; var fxi := 0
 var cash: Array = []
-var started := false
+var started := false; var start_at := 0   # 0 Longridge, 1 Grimsargh green, 2 the party house
 var ftex: ImageTexture
 func _ready() -> void:
 	G.main = self; process_mode = Node.PROCESS_MODE_PAUSABLE
 	var cl := CanvasLayer.new(); add_child(cl); G.hud = preload("res://scripts/hud.gd").new(); cl.add_child(G.hud); G.hud.loading(0.02); await get_tree().process_frame; await get_tree().process_frame
+	start_at = await G.hud.choose(); G.hud.loading(.04); await get_tree().process_frame; await get_tree().process_frame
 	G.load_data(); G.hud.loading(.1); await get_tree().process_frame
-	G.spots = {"lon": [Vector3(-330, 0, -178), -2.1], "park": [Vector3(692, 0, -676), PI / 2]}
-	G.world = preload("res://scripts/world.gd").new(); add_child(G.world); G.world.setup_env(); await G.world.load_world(func(p): G.hud.loading(p))
+	var mk: Dictionary = G.jload("res://data/gw/world.json").marks; var pa: Array = mk.party; var pn := Vector3(sin(pa[3]), 0, cos(pa[3])); var pr := Vector3(pn.z, 0, -pn.x)
+	G.spots = {"lon": [Vector3(-330, 0, -178), -2.1], "park": [Vector3(692, 0, -676), PI / 2], "grim": [Vector3(-2303, 0, 2811), 1.95], "party": [Vector3(pa[0], 0, pa[2]) + pn * 9.6 + pr * 1.2, pa[3]]}
+	G.world = preload("res://scripts/world.gd").new(); add_child(G.world); G.world.setup_env(); var hs: Array = G.spots[["lon", "grim", "party"][start_at]]; await G.world.load_world(func(p): G.hud.loading(p), hs[0])
 	G.hour = float(G.data.set.get("hour", 10.5)); fx_setup(); apply_gfx()
 	G.garage = preload("res://scripts/garage.gd").new(); add_child(G.garage)
 	G.missions = preload("res://scripts/missions.gd").new()
-	G.player = preload("res://scripts/player.gd").new(); add_child(G.player); G.player.teleport(G.spots.lon[0] + Vector3(-1.5, 0, 2.6)); G.player.yaw = -2.1
-	add_child(G.missions); G.traffic = preload("res://scripts/traffic.gd").new(); add_child(G.traffic); G.life = preload("res://scripts/life.gd").new(); add_child(G.life); G.camp = preload("res://scripts/camp.gd").new(); add_child(G.camp); apply_gfx()
-	started = true; G.hud.start(); G.crumb("playing")
-	if "--test" in OS.get_cmdline_user_args(): add_child(load("res://tools/autotest.gd" if not OS.get_cmdline_user_args()[-1] in ["handling", "tow", "guns", "busy", "hgv", "ghost", "folk", "lift", "bar", "pix", "pix2", "pix3"] else "res://tools/ltest.gd").new())
+	G.player = preload("res://scripts/player.gd").new(); add_child(G.player); G.player.teleport(hs[0] + (Vector3(-1.5, 0, 2.6) if start_at == 0 else Vector3.ZERO)); G.player.yaw = hs[1]
+	add_child(G.missions); G.traffic = preload("res://scripts/traffic.gd").new(); add_child(G.traffic); G.life = preload("res://scripts/life.gd").new(); add_child(G.life); G.camp = preload("res://scripts/camp.gd").new(); add_child(G.camp); G.party = preload("res://scripts/party.gd").new(); add_child(G.party); apply_gfx()
+	started = true; G.hud.start(); G.crumb("playing"); Upd.good()
+	if "--test" in OS.get_cmdline_user_args(): add_child(load("res://tools/autotest.gd" if not OS.get_cmdline_user_args()[-1] in ["handling", "tow", "guns", "busy", "hgv", "ghost", "folk", "lift", "bar", "pix", "pix2", "pix3", "gfx", "rec", "grim", "gpix", "party", "gdrive", "gui"] else "res://tools/ltest.gd").new())
 func apply_gfx() -> void:
 	sc3 = 0; var g := int(G.data.set.gfx); var vp := get_viewport(); vp.scaling_3d_scale = [.6, .75, .9, 1.0][g]; vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR; vp.msaa_3d = Viewport.MSAA_DISABLED if g == 0 else Viewport.MSAA_2X if g < 3 else Viewport.MSAA_4X
 	G.world.sun.shadow_enabled = g > 0; G.world.sun.directional_shadow_max_distance = [40, 70, 110, 150][g]; G.world.env.glow_enabled = g > 0; RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][g]); RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][g], true)
+	var tr: float = [150, 172, 215, 240][g]; for q in get_tree().get_nodes_in_group("tnear"): q.visibility_range_end = tr
+	for q in get_tree().get_nodes_in_group("tfar"): q.visibility_range_begin = tr
+	for q in get_tree().get_nodes_in_group("fine"): q.visibility_range_end = [170, 195, 230, 270][g]
 	if G.traffic: G.traffic.max_cars = [16, 26, 32, 40][g]; G.traffic.max_peds = [24, 40, 54, 70][g]
 	Engine.max_fps = 60; AudioServer.set_bus_volume_db(0, linear_to_db(maxf(G.data.set.vol, .001)))
 var ft := 0.0; var fc := 0; var sc3 := 0.0
@@ -35,8 +40,10 @@ func auto_res(dt: float) -> void: # hold a smooth frame rate by nudging the 3D r
 	if sc3 <= 0: sc3 = top
 	if G.traffic: G.traffic.thin = clampf(G.traffic.thin - .12 if fps < 27 else (G.traffic.thin + .04 if fps > 46 else G.traffic.thin), .4, 1.0)
 	sc3 = clampf(sc3 - .06 if fps < 42 else (sc3 + .03 if fps > 56 else sc3), .45, top); get_viewport().scaling_3d_scale = sc3
+var beat_t := 0.0
 func _process(dt: float) -> void:
 	if not started: return
+	beat_t -= dt; if beat_t < 0: beat_t = 5.0; G.beat()
 	if OS.has_feature("mobile"): auto_res(dt)
 	if Engine.get_process_frames() % 15 == 0: var r := G.nearest_road(G.player.global_position, 0); offroad = r.d > (G.edges[r.e].w / 2 + 3 if r.e >= 0 else 0.0)
 	smoke_tick(); flash.light_energy = move_toward(flash.light_energy, 0, dt * 60)
@@ -78,7 +85,7 @@ func fx_setup() -> void:
 	var mk := func(n: int, sz: Vector2, col: Color) -> MultiMesh:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; var q := QuadMesh.new(); q.size = sz; q.orientation = PlaneMesh.FACE_Y; var m := StandardMaterial3D.new(); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.albedo_color = col; m.roughness = 1; q.material = m; mm.mesh = q; mm.instance_count = n
 		for i in n: mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * .001), Vector3(0, -900, 0)))
-		var o := MultiMeshInstance3D.new(); o.multimesh = mm; o.custom_aabb = AABB(Vector3(-2500, -100, -2500), Vector3(5000, 600, 5000)); o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(o); return mm
+		var o := MultiMeshInstance3D.new(); o.multimesh = mm; o.custom_aabb = AABB(Vector3(-4500, -100, -2500), Vector3(7000, 600, 7500)); o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(o); return mm
 	holes = mk.call(80, Vector2(.09, .09), Color(.02, .02, .02, .9)); skids = mk.call(500, Vector2(.20, .62), Color(.01, .01, .01, .5))
 	for i in 10: var p := parts(10, .5, .06, Color(1, .75, .3), 2, 6, 70, -12, true, true, .3); fxp.append(p)
 	for i in 5: var p := parts(7, .6, .22, Color(.3, .02, .02), .5, 1.6, 90, -5, true, false, 2.0); fxp.append(p)
@@ -120,8 +127,10 @@ func splash(at: Vector3) -> void:
 func drop_cash(at: Vector3, n: int) -> void:
 	var m := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3(.24, .06, .13); var mt := StandardMaterial3D.new(); mt.albedo_color = Color(.55, .35, .6); mt.emission_enabled = true; mt.emission = Color(.3, .15, .35); b.material = mt; m.mesh = b; m.set_meta("n", n); add_child(m); m.global_position = at + Vector3.UP * .35; cash.append(m); if cash.size() > 12: cash[0].queue_free(); cash.pop_front()
 func _notification(w: int) -> void:
-	if w == NOTIFICATION_APPLICATION_PAUSED or w == NOTIFICATION_WM_CLOSE_REQUEST: G.crumb("clean")
-	if w == NOTIFICATION_APPLICATION_RESUMED: G.crumb("resumed")
-	if w == NOTIFICATION_APPLICATION_PAUSED or w == NOTIFICATION_WM_CLOSE_REQUEST:
+	# losing focus comes first and always arrives; a swipe from the recent-apps list can end the game before the pause message does
+	if w == NOTIFICATION_APPLICATION_FOCUS_OUT or w == NOTIFICATION_APPLICATION_PAUSED or w == NOTIFICATION_WM_CLOSE_REQUEST: G.crumb("clean")
+	if (w == NOTIFICATION_APPLICATION_FOCUS_OUT or w == NOTIFICATION_APPLICATION_PAUSED) and G.hud and G.hud.choosing: Upd.good() # put away at the start screen: nothing wrong with it
+	if (w == NOTIFICATION_APPLICATION_FOCUS_IN or w == NOTIFICATION_APPLICATION_RESUMED) and not G.crumbs.is_empty() and G.crumbs[-1].ends_with("clean"): G.crumb("resumed")
+	if w == NOTIFICATION_APPLICATION_FOCUS_OUT or w == NOTIFICATION_APPLICATION_PAUSED or w == NOTIFICATION_WM_CLOSE_REQUEST:
 		if G.player: G.data.hp = G.player.hp; G.data.set.hour = G.hour; G.save_game()
 	if w == NOTIFICATION_WM_GO_BACK_REQUEST and started: G.hud.toggle_pause()

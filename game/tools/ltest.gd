@@ -17,6 +17,61 @@ func _ready() -> void:
 			while not done_[0] and t < 60: await get_tree().physics_frame; t += 1 / 60.0; if v.tug: gap = maxf(gap, (c.global_transform * v.ball(c)).distance_to(v.global_transform * v.eye())); mxs = maxf(mxs, c.linear_velocity.length()); jk = maxf(jk, absf(wrapf(v.global_rotation.y - c.global_rotation.y, -PI, PI))); up = minf(up, v.global_basis.y.y)
 			print("TOW ", k, " joint gap ", snappedf(gap, .01), " top ", snappedf(mxs, .1), " angle ", snappedf(rad_to_deg(jk), 1), " upright ", snappedf(up, .01), " still on ", v.tug != null, " hp ", int(c.hp), " moved ", int(c.global_position.distance_to(r.pos)))
 			G.hud.gas = 0.0; G.hud.brake = 0.0; G.hud.hand = true; c.linear_velocity = Vector3.ZERO; v.linear_velocity = Vector3.ZERO; await wait(2); print("  v ", c.linear_velocity.length(), " ctx ", G.camp.ctx()); if c.tow: G.camp.interact(); await wait(1.5); print("  off ", v.tug == null, " tilt ", snappedf(v.global_basis.y.y, .001)); P.leave_car(true); c.queue_free(); v.queue_free(); await wait(.5)
+	if only == "gfx":
+		G.data.set.gfx = 2 if OS.get_environment("GFX") == "" else int(OS.get_environment("GFX")); G.main.apply_gfx(); G.traffic.on = true; G.hud.visible = false; var want: String = OS.get_environment("VIEWS")
+		var sg := {}; for q in G.main.get_meta("signs"): sg[q[0].get_slice("|", 0).to_upper()] = Vector3(q[1], q[2], q[3])
+		var ab := Vector3(-330, 0, -178); for q in sg: if "ANDERTON" in q: ab = sg[q]
+		var ar := G.nearest_road(ab, 3); var V := [["berry", G.spots.lon[0], G.spots.lon[0] + Vector3(.863, 0, .505) * 40, 1.8, 2.4, 62, 10.0], ["berry2", G.spots.lon[0] + Vector3(12, 0, 7), G.spots.lon[0] - Vector3(.863, 0, .505) * 40, 1.8, 2.4, 60, 14.0], ["ander", ab + (ar.pos - ab).normalized() * 11.0 + ar.dir * 5.0, ab, 1.7, 2.6, 58, 11.0],
+			["market", Vector3(12, 0, 16), Vector3(40, 0, 45), 1.9, 3.0, 64, 11.0], ["park", G.spots.park[0], G.spots.park[0] + Vector3(-30, 0, 0), 1.9, 1.6, 62, 10.5], ["lane", Vector3(766, 0, 34), Vector3(860, 0, 90), 1.9, 1.5, 60, 13.0], ["fell", Vector3(600, 0, -900), Vector3(900, 0, -1700), 6.0, 8.0, 58, 15.0], ["rain", G.spots.lon[0], G.spots.lon[0] + Vector3(.863, 0, .505) * 40, 1.8, 2.4, 62, 13.0], ["eve", G.spots.lon[0], G.spots.lon[0] - Vector3(.863, 0, .505) * 40, 1.8, 2.8, 62, 17.3], ["dusk", G.spots.lon[0], G.spots.lon[0] + Vector3(.863, 0, .505) * 40, 1.8, 2.4, 62, 18.7]]
+		for v in V:
+			if want != "" and not v[0] in want.split(","): continue
+			var rn: bool = v[0] == "rain"; G.hour = v[6]; get_viewport().disable_3d = true; P.set_process(true); P.teleport(v[1]); await wait(4); P.set_process(false); P.body.visible = false; var c: Vector3 = v[1]; c.y = G.height(c.x, c.z) + v[3]; var t: Vector3 = v[2]; t.y = G.height(t.x, t.z) + v[4]; P.cam.fov = v[5]; P.cam.global_position = c; P.cam.look_at(t)
+			G.hour = v[6]; G.world.cloud = 1.0 if rn else .35; G.world.cloud_t = G.world.cloud; G.world.rain_t = .7 if rn else 0.0; G.rain = G.world.rain_t; G.world.wat = 1.0 if rn else 0.0; G.world.sky_t = 0; get_viewport().disable_3d = false; await wait(.5); await shot("l_" + v[0])
+	if only == "gpix": # pictures of Grimsargh; VIEWS picks some
+		G.data.set.gfx = 2; G.main.apply_gfx(); G.traffic.on = true; G.hud.visible = false; var want: String = OS.get_environment("VIEWS")
+		var O := func(x: float, y: float) -> Vector3: return Vector3(-4050 + x / .42 * .88706, 0, 960 + y / .42 * .88706)
+		var Y = G.party; var V := [["green", O.call(790, 885), O.call(700, 860), 1.8, 1.5, 62, 11.0], ["plough", O.call(930, 905), O.call(951, 887), 1.9, 2.4, 62, 15.0], ["hall", O.call(1064, 893), O.call(1073, 912), 1.9, 2.0, 62, 11.0], ["church", O.call(797, 1172), O.call(780, 1187), 1.9, 5.0, 60, 15.0], ["wet", O.call(1031, 860), O.call(1130, 790), 6.0, 1.0, 62, 17.2], ["carbis", O.call(905, 1097), O.call(882, 1130), 1.8, 1.6, 62, 14.0], ["enter", O.call(1345, 772), O.call(1310, 800), 1.8, 1.6, 60, 10.0], ["lane", O.call(1600, 505), O.call(1560, 560), 1.8, 1.4, 60, 13.0], ["air", O.call(1000, 1060), O.call(880, 940), 90.0, 0.0, 62, 13.0], ["shops", O.call(893, 904), O.call(906, 913), 1.9, 1.8, 62, 11.0],
+			["front", Y.loc(5.5, 0, 17), Y.loc(-1, 0, 0), 1.9, 2.6, 62, 14.0], ["frontn", Y.loc(4.5, 0, 16), Y.loc(-1, 0, 0), 1.9, 2.4, 62, 21.5], ["dance", Y.loc(1.6, 0, -1.2), Y.loc(-4.2, 0, -7.4), 1.9, 1.0, 74, 21.5], ["dj", Y.loc(1.2, 0, -8.6), Y.loc(-6, 0, -5.2), 1.9, 1.2, 72, 14.0], ["bar", Y.loc(-1.2, 0, -.9), Y.loc(7, 0, -2.8), 1.9, 1.2, 70, 21.5], ["guns", Y.loc(3.2, 0, -5.0), Y.loc(6.4, 0, -10.5), 1.9, 1.35, 74, 21.5], ["garden", Y.loc(9.5, 0, -30), Y.loc(-3, 0, -14), 2.6, 1.0, 66, 21.0], ["gardend", Y.loc(9.5, 0, -30), Y.loc(-3, 0, -14), 2.6, 1.0, 66, 14.0]]
+		for v in V:
+			if want != "" and not v[0] in want.split(","): continue
+			G.hour = v[6]; get_viewport().disable_3d = true; P.set_process(true); P.teleport(v[1]); await wait(4); P.set_process(false); P.body.visible = false; var c: Vector3 = v[1]; c.y = G.height(c.x, c.z) + v[3]; var tt: Vector3 = v[2]; tt.y = G.height(tt.x, tt.z) + v[4]; P.cam.global_position = c; P.cam.look_at(tt); P.cam.fov = v[5]
+			G.hour = v[6]; G.world.sky_t = 0; get_viewport().disable_3d = false; await wait(.7); await shot("g_" + v[0])
+	if only == "grim": # the ground under every street, the way between the places, and what is loaded
+		var bad := 0; var n := 0; var hi := 0.0
+		for e in G.edges: for q in e.p: if G.xi.has(G.world.cell(q)): n += 1; var dh: float = absf(G.height(q.x, q.z) - .11 - q.y); hi = maxf(hi, dh); bad += int(dh > .25)
+		print("ROAD POINTS ", n, " off the ground ", bad, " worst ", snappedf(hi, .01)); var seam := 0.0
+		for k in G.xi: for i in 41: for s in [[Vector2(k.x * 200.0, k.y * 200.0 + i * 5.0), Vector2(-.01, 0)], [Vector2(k.x * 200.0 + i * 5.0, k.y * 200.0), Vector2(0, -.01)]]: if G.world.cl.has(Vector2i(floori((s[0].x + s[1].x) / 200.0), floori((s[0].y + s[1].y) / 200.0))): seam = maxf(seam, absf(G.height(s[0].x + .01, s[0].y + .01) - G.height(s[0].x + s[1].x, s[0].y + s[1].y)))
+		print("SEAM ", snappedf(seam, .01)); var A: Dictionary = G.spots
+		for q in [["lon", "grim"], ["grim", "party"], ["party", "park"]]:
+			var r := G.route(A[q[0]][0], A[q[1]][0]); var l := 0.0; for i in r.size() - 1: l += r[i].distance_to(r[i + 1])
+			print("ROUTE ", q, " ", int(l), " m, ends ", int(r[-1].distance_to(A[q[1]][0])), " off")
+		for k in ["lon", "grim", "party", "park", "lon"]:
+			P.teleport(A[k][0]); P.yaw = A[k][1]; await wait(7); print("AT ", k, " chunks ", G.world.chunks.size(), " missing near ", G.world.near_missing(P.global_position, 600), " y ", snappedf(P.global_position.y - G.height(P.global_position.x, P.global_position.z), .02), " area ", G.area(P.global_position), " street ", G.edges_name(P.global_position), " mem ", int(OS.get_static_memory_usage() / 1048576))
+	if only == "gdrive": # the whole way from Berry Lane to the party at 130 mph, looking for holes in the ground
+		var c = load("res://scripts/car.gd").make("hyper"); G.main.add_child(c); c.global_position = P.global_position + Vector3.UP; P.enter_car(c); c.freeze = true; var r := G.route(G.spots.lon[0], G.spots.party[0]); var hole := 0; var n := 0; var slow := 0; var i := 0; var q: Vector3 = r[0]
+		while i < r.size() - 1:
+			var left_ := 1.0
+			while left_ > 0 and i < r.size() - 1:
+				var d: float = q.distance_to(r[i + 1])
+				if d <= left_: left_ -= d; i += 1; q = r[i]
+				else: q = q.move_toward(r[i + 1], left_); left_ = 0
+			c.global_position = q + Vector3.UP * .4; var t0 := Time.get_ticks_usec(); await get_tree().physics_frame; n += 1; slow += int(Time.get_ticks_usec() - t0 > 60000); var h: Dictionary = P.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(q + Vector3.UP * 3, q + Vector3.DOWN * 3, 1)); hole += int(h.is_empty())
+		print("GDRIVE frames ", n, " over a hole ", hole, " long frames ", slow, " chunks ", G.world.chunks.size())
+	if only == "gui": # start screen and map
+		G.hud.visible = true; G.hud.choosing = true; G.hud.ready_ = false; for f in ["lon", "grim", "party"]: G.hud.ctex.append(load("res://data/gw/start_%s.jpg" % f))
+		Upd.state = "getting"; Upd.size = 14000000; Upd.got = 6200000; Upd.next_ = {"name": "1.5.1"}; await wait(.6); await shot("start"); G.hud.choosing = false; G.hud.ready_ = true; Upd.state = "current"; P.teleport(G.spots.grim[0]); await wait(3); await shot("mini"); G.hud.open_map(); G.hud.map_c = Vector2(-1500, 1500); G.hud.map_z = G.hud.size.y / 5200.0; await get_tree().create_timer(.4, true, false, true).timeout; await shot("map")
+	if only == "party": # walk in by the front door, use everything, walk out into the garden
+		var Y = G.party; G.traffic.on = true; P.teleport(Y.loc(0, 0, 6)); await wait(3); print("crowd ", Y.crowd.size()); G.data.weapons = {"fists": 1}
+		for q in [[0.0, -2.0], [1.8, -3.0], [-2.0, -8.0], [1.8, -7.5], [4.0, -7.5], [1.9, -7.6], [-3.5, -9.0], [-3.7, -13.0]]:
+			var to: Vector3 = Y.loc(q[0], 0, q[1]); var tm := 0.0
+			while Vector2(P.global_position.x - to.x, P.global_position.z - to.z).length() > .5 and tm < 9.0: var dv: Vector3 = to - P.global_position; P.yaw = atan2(-dv.x, -dv.z); G.hud.move = Vector2(0, -1); await get_tree().physics_frame; tm += 1 / 60.0
+			G.hud.move = Vector2.ZERO; await wait(.4); var lq: Vector3 = Y.X.affine_inverse() * P.global_position; print("WALK to ", q, " at ", Vector2(snappedf(lq.x, .1), snappedf(lq.z, .1)), " up ", snappedf(lq.y, .01), " ctx ", Y.ctx(), " in ", Y.inside(P.global_position)); if Y.ctx() == "TAKE GUNS": Y.interact(); print("GUNS ", G.data.weapons.size(), " of ", G.WEAPONS.size())
+		P.teleport(Y.loc(0, 0, 12)); await wait(1); Y.crash(); await wait(2); print("FOES ", get_tree().get_nodes_in_group("foes").size(), " ob ", G.missions.ob.get("t")); for f in get_tree().get_nodes_in_group("foes"): f.hurt(500, true)
+		await wait(1); print("after ", G.missions.ob.get("t")); G.wanted = 0; await wait(1); print("done ", G.missions.act.is_empty(), " money ", G.data.money)
+	if only == "rec":
+		await wait(7); print("A ", FileAccess.get_file_as_string("user://crumb.txt").replace("\n", " | ")); G.last_run = FileAccess.get_file_as_string("user://crumb.txt"); print("sudden stop -> report ", G.crashed_last())
+		G.main.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT); await wait(6); G.last_run = FileAccess.get_file_as_string("user://crumb.txt"); print("B ", G.last_run.replace("\n", " | ")); print("swiped away -> report ", G.crashed_last())
+		G.main.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_IN); await wait(6); G.last_run = FileAccess.get_file_as_string("user://crumb.txt"); print("back in, sudden stop -> report ", G.crashed_last())
 	if only == "guns":
 		G.traffic.on = false; await wait(2); var h: Vector3 = P.global_position
 		for q in G.missions.shops: if q.t == "crate" and q.p.distance_to(h) < 9: P.teleport(q.p + Vector3(.9, 0, 0)); print("CRATE at ", q.p - h)
@@ -31,7 +86,7 @@ func _ready() -> void:
 			if P.dead or P.kn > 0: await wait(5)
 	if only == "busy":
 		G.traffic.on = true
-		for sp in [["berry", G.spots.lon[0]], ["market", Vector3(12, 0, 16)], ["park", G.spots.park[0]], ["Awhit", Vector3(-900, 0, 130)], ["Aprest", Vector3(-600, 0, 640)], ["Ablack", Vector3(766, 0, 34)]]:
+		for sp in [["berry", G.spots.lon[0]], ["market", Vector3(12, 0, 16)], ["park", G.spots.park[0]], ["Awhit", Vector3(-900, 0, 130)], ["Aprest", Vector3(-600, 0, 640)], ["Ablack", Vector3(766, 0, 34)], ["grim", G.spots.grim[0]], ["party", G.spots.party[0]], ["Aprestn", Vector3(-1100, 0, 2300)]]:
 			P.teleport(sp[1]); if sp[0].begins_with("A"): var r := G.nearest_road(sp[1], 3); P.teleport(r.pos + Vector3(-r.dir.z, 0, r.dir.x) * 5.5)
 			await wait(16); var kc := {}; var mv := 0; var n := 0; var st := 0; var up := 0; var t0 := Time.get_ticks_usec(); for z in 60: await get_tree().physics_frame
 			var ms := (Time.get_ticks_usec() - t0) / 60000.0

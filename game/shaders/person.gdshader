@@ -10,9 +10,10 @@ instance uniform float style = 0.0;   // 0 plain 1 chest stripe 2 hi-vis 3 check
 instance uniform float seed = 0.0;
 instance uniform float talk = 0.0;
 global uniform float wet;
-varying vec3 op; varying flat float rg;
+varying vec3 op; varying flat float rg; varying float sk;
+#include "res://shaders/light.gdshaderinc"
 void vertex() {
-	op = CUSTOM0.xyz; rg = CUSTOM0.w;
+	op = CUSTOM0.xyz; rg = CUSTOM0.w; sk = skylight((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, vec3(0.0)).x;
 	if (CUSTOM1.w > 0.5) {           // eyelids and mouth
 		float t = TIME + seed * 91.7; float per = 2.6 + fract(seed * 7.31) * 2.8; float k = mod(t, per);
 		float bl = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.10, 0.20, k));
@@ -47,5 +48,5 @@ void fragment() {
 		vec3 p1 = dFdx(VERTEX); vec3 p2 = dFdy(VERTEX); vec2 u1 = dFdx(UV); vec2 u2 = dFdy(UV); vec3 a1 = cross(p2, NORMAL); vec3 a2 = cross(NORMAL, p1); vec3 T = a1 * u1.x + a2 * u2.x; vec3 B = a1 * u1.y + a2 * u2.y; float iv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
 		NORMAL = normalize(NORMAL - (T * h1 + B * h2) * iv * bump * 380.0 * near);
 	}
-	ALBEDO = c; ROUGHNESS = ro; SPECULAR = sp;
+	ALBEDO = c; ROUGHNESS = ro; SPECULAR = sp; AO = sk * (r == 4.0 ? mix(0.55, 1.0, smoothstep(0.1, 0.45, l * 2.0)) : 1.0) * (op.y > 1.38 && op.y < 1.50 ? 0.82 : 1.0); AO_LIGHT_AFFECT = 0.1; if (r == 4.0) { RIM = 0.35; RIM_TINT = 0.8; }
 }

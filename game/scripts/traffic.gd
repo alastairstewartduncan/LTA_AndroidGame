@@ -91,6 +91,12 @@ func spawn_ped() -> void:
 func walkers() -> int:
 	var n := 0; for p in get_tree().get_nodes_in_group("peds"): if p.tag == "" and p.state != "shop": n += 1
 	return n
+func free_spot(p: Vector3, ry: float) -> Vector3: # nobody parks in a market stall or half through a wall: shuffle along until there is room
+	var bs := BoxShape3D.new(); bs.size = Vector3(2.1, .7, 4.9); var qp := PhysicsShapeQueryParameters3D.new(); qp.shape = bs; qp.collision_mask = 1; var f := Vector3(sin(ry), 0, cos(ry)); var r := Vector3(f.z, 0, -f.x); var sp := get_viewport().world_3d.direct_space_state
+	for o in [Vector2.ZERO, Vector2(6, 0), Vector2(-6, 0), Vector2(0, 5), Vector2(0, -5), Vector2(6, 5), Vector2(-6, 5), Vector2(6, -5), Vector2(-6, -5), Vector2(0, 8.5), Vector2(0, -8.5), Vector2(13, 0), Vector2(-13, 0)]:
+		var q: Vector3 = p + f * o.x + r * o.y; q.y = G.height(q.x, q.z); qp.transform = Transform3D(Basis(Vector3.UP, ry), q + Vector3.UP * .97)
+		if sp.intersect_shape(qp, 1).is_empty(): return q
+	return Vector3.INF
 func parked_tick(pp: Vector3) -> void:
 	var k := Vector2i(floori(pp.x / 50.0), floori(pp.z / 50.0)); var n := 0
 	for i in range(-2, 3):
@@ -99,7 +105,8 @@ func parked_tick(pp: Vector3) -> void:
 				if pk.has(q): continue
 				var p: Array = G.world.parked[q]; var pos := Vector3(p[0], p[1], p[2]); var d := pos.distance_to(pp); if d > 95 or (d < 30 and pk.size() > 6 and not away(pos, 22)): continue
 				var kd: String = p[4] if p.size() > 4 else ""; if kd == "" and hash(q * 31) % 100 > (62 if G.data.set.gfx > 0 else 35): pk[q] = null; continue
-				var c = Car.make(["supermini", "hothatch", "saloon", "estate", "suv", "supermini", "estate", "hothatch", "fellranger", "van", "pickup", "classicmini", "coupe", "saloon"][hash(q) % 14] if hash(q * 7) % 34 != 0 else ["supercar", "muscle", "roadster", "hyper", "lm", "volt"][q % 6], hash(q * 3) % 12) if kd == "" else Car.make(kd, hash(q * 3) % 12); G.main.add_child(c)
+				var fr := free_spot(pos, p[3]); if fr == Vector3.INF: pk[q] = null; continue
+				pos = fr; var c = Car.make(["supermini", "hothatch", "saloon", "estate", "suv", "supermini", "estate", "hothatch", "fellranger", "van", "pickup", "classicmini", "coupe", "saloon"][hash(q) % 14] if hash(q * 7) % 34 != 0 else ["supercar", "muscle", "roadster", "hyper", "lm", "volt"][q % 6], hash(q * 3) % 12) if kd == "" else Car.make(kd, hash(q * 3) % 12); G.main.add_child(c)
 				var n3 := Vector3(G.height(pos.x - 1.5, pos.z) - G.height(pos.x + 1.5, pos.z), 3, G.height(pos.x, pos.z - 1.5) - G.height(pos.x, pos.z + 1.5)).normalized(); c.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, n3)) * Basis(Vector3.UP, p[3]), pos + Vector3.UP * .04); c.set_meta("pk", q); c.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; c.freeze = true; pk[q] = c; n += 1; if n > (1 if fresh < 0 else 5): return
 	if pk.size() > 200:
 		for q in pk.keys(): var p: Array = G.world.parked[q]; if Vector3(p[0], p[1], p[2]).distance_to(pp) > 170: pk.erase(q)

@@ -100,23 +100,41 @@ def tint(c,k):return tuple(q*k for q in c)
 class F:   # local frame: origin front-centre at ground, r right (seen from street), n outward
     def __init__(s,x,z,nx,nz,y,key):s.o=(x,z);s.n=(nx,nz);s.r=(nz,-nx);s.y=y;s.k=key
     def P(s,a,h,b):return (s.o[0]+s.r[0]*a+s.n[0]*b,s.y+h,s.o[1]+s.r[1]*a+s.n[1]*b)
-SC={'stone':3.,'brick':1.35,'render':2.,'slate':2.4,'tile':2.4,'cladding':4.,'drystone':2.,'timber':1.8,'hedge':1.5,'plain':2.,'concrete':3.,'lawn':3.,'pasture':5.,'asphalt':4.,'flags':2.4,'gravel':2.,'blockpave':2.}
+SC={'rubble':3.,'ashlar':3.,'stone':3.,'brick':1.35,'render':2.,'slate':2.4,'tile':2.4,'cladding':4.,'drystone':2.,'timber':1.8,'hedge':1.5,'plain':2.,'concrete':3.,'lawn':3.,'pasture':5.,'asphalt':4.,'flags':2.4,'gravel':2.,'blockpave':2.}
 def wall(f,a0,b0,a1,b1,h0,h1,mat,col,surf='shell',coll=True,ao=True):
     """vertical wall from (a0,b0) to (a1,b1), left->right seen from outside"""
-    w=math.hypot(a1-a0,b1-b0);s=SC[mat];o=random.random()*7 if False else 0
+    w=math.hypot(a1-a0,b1-b0);s=SC[mat];o=((a0*(a1-a0)+b0*(b1-b0))/w/s)%1. if w>1e-6 else 0.   # stones run on from one wall to the next
     p=[f.P(a0,h0,b0),f.P(a1,h0,b1),f.P(a1,h1,b1),f.P(a0,h1,b0)]
     if ao and h1-h0>2.5:
         m=min(h1,max(h0,0)+.9);q=[f.P(a0,m,b0),f.P(a1,m,b1)];dk=tint(col,.62)
-        quad(surf,f.k,p[0],p[1],q[1],q[0],[(0,-h0/s),(w/s,-h0/s),(w/s,-m/s),(0,-m/s)],L[mat],col,cb=dk)
-        quad(surf,f.k,q[0],q[1],p[2],p[3],[(0,-m/s),(w/s,-m/s),(w/s,-h1/s),(0,-h1/s)],L[mat],col)
+        quad(surf,f.k,p[0],p[1],q[1],q[0],[(o,-h0/s),(o+w/s,-h0/s),(o+w/s,-m/s),(o,-m/s)],L[mat],col,cb=dk)
+        quad(surf,f.k,q[0],q[1],p[2],p[3],[(o,-m/s),(o+w/s,-m/s),(o+w/s,-h1/s),(o,-h1/s)],L[mat],col)
         if coll:COLT[f.k]+=[p[0],p[1],p[2],p[0],p[2],p[3]]
-    else:quad(surf,f.k,*p,[(0,-h0/s),(w/s,-h0/s),(w/s,-h1/s),(0,-h1/s)],L[mat],col,coll=coll)
+    else:quad(surf,f.k,*p,[(o,-h0/s),(o+w/s,-h0/s),(o+w/s,-h1/s),(o,-h1/s)],L[mat],col,coll=coll)
 def boxx(f,a0,a1,b0,b1,h0,h1,mat,col=(1,1,1),surf='shell',coll=True,top=None,tc=None,ao=False):
     wall(f,a0,b1,a1,b1,h0,h1,mat,col,surf,coll,ao);wall(f,a1,b1,a1,b0,h0,h1,mat,col,surf,coll,ao);wall(f,a1,b0,a0,b0,h0,h1,mat,col,surf,coll,ao);wall(f,a0,b0,a0,b1,h0,h1,mat,col,surf,coll,ao)
     t=top or mat;s=SC[t];quad(surf,f.k,f.P(a0,h1,b1),f.P(a1,h1,b1),f.P(a1,h1,b0),f.P(a0,h1,b0),[(a0/s,-b1/s),(a1/s,-b1/s),(a1/s,-b0/s),(a0/s,-b0/s)],L[t],tc or col,coll=coll)
+WINL={L[n] for n in('win_upvc','win_sash','win_wide','door')}
+TRIMS=[(.98,.90,.74),(.86,.78,.64),(1.06,.99,.86),(.76,.70,.60)]
+PLAINT=[(1.12,1.12,1.10),(1.12,1.12,1.10),(.86,.84,.80)];SURR=[1]
+SHOPF=[]
+def around(f,ac,h0,w,h,b,side,door=False):
+    """dressed stone round an opening, standing proud so the glass sits back in shadow"""
+    q=lambda a,y,o:{'f':(a,y,b+o),'b':(-a+2*ac,y,b-o),'r':(b+o,y,-a+2*ac),'l':(b-o,y,a)}[side];G=lambda a,y,o:f.P(*q(a,y,o));hv_=int(abs(f.o[0])*7)^int(abs(f.o[1])*5);c=TRIMS[hv_%len(TRIMS)] if SURR[0] else PLAINT[hv_%len(PLAINT)];m,e=(.115,.10) if SURR[0] else (.045,.05);x0,x1,y0,y1=ac-w/2,ac+w/2,h0,h0+h;l=L['ashlar'] if SURR[0] else L['plain'];s=3.
+    def Q(p,k=1.):
+        u=math.dist(p[0],p[1])/s;v=math.dist(p[1],p[2])/s;o=(p[0][0]*.37+p[0][1]*.21)%1;quad('fine',f.k,*[G(*t) for t in p],[(o,0),(o+u,0),(o+u,-v),(o,-v)],l,tint(c,k))
+    lt=.20 if SURR[0] else -.04
+    if not SURR[0]:   # newer houses: just a sill standing proud
+        if not door:Q([(x0-.05,y0-.07,.12),(x1+.05,y0-.07,.12),(x1+.05,y0+.01,.12),(x0-.05,y0+.01,.12)],1.05);Q([(x0-.05,y0+.01,.12),(x1+.05,y0+.01,.12),(x1+.05,y0+.04,.03),(x0-.05,y0+.04,.03)],1.05)
+        return
+    for a0,a1 in((x0-.05,x0+m),(x1-m,x1+.05)):Q([(a0,y0,e),(a1,y0,e),(a1,y1,e),(a0,y1,e)])
+    Q([(x0-.10,y1-.06,e+.015),(x1+.10,y1-.06,e+.015),(x1+.10,y1+lt,e+.015),(x0-.10,y1+lt,e+.015)],1.06);Q([(x0-.10,y1-.06,0),(x1+.10,y1-.06,0),(x1+.10,y1-.06,e+.015),(x0-.10,y1-.06,e+.015)],.5)
+    Q([(x0+m,y0,e),(x0+m,y0,.03),(x0+m,y1,.03),(x0+m,y1,e)],.72);Q([(x1-m,y0,.03),(x1-m,y0,e),(x1-m,y1,e),(x1-m,y1,.03)],.72)
+    if not door:o=e+.075;Q([(x0-.12,y0-.12,o),(x1+.12,y0-.12,o),(x1+.12,y0+.02,o),(x0-.12,y0+.02,o)],1.05);Q([(x0-.12,y0+.02,o),(x1+.12,y0+.02,o),(x1+.12,y0+.07,.03),(x0-.12,y0+.07,.03)],1.05);Q([(x0-.12,y0-.12,0),(x1+.12,y0-.12,0),(x1+.12,y0-.12,o),(x0-.12,y0-.12,o)],.45)
 def dec(f,ac,h0,w,h,b,layer,col=(1,1,1),side='f',uv=(0,0,1,1),em=None,surf='detail'):
     """textured panel on a wall. side f/b/l/r ; b = wall offset"""
     e=.035;em=random.random() if em is None else em;u0,v0,u1,v1=uv
+    if surf=='detail' and side!='b' and uv==(0,0,1,1) and layer in WINL and .7<w<3.2 and h>.7:around(f,ac,h0,w,h,b,side,layer==L['door'])
     if side=='f':p=[f.P(ac-w/2,h0,b+e),f.P(ac+w/2,h0,b+e),f.P(ac+w/2,h0+h,b+e),f.P(ac-w/2,h0+h,b+e)]
     elif side=='b':p=[f.P(ac+w/2,h0,b-e),f.P(ac-w/2,h0,b-e),f.P(ac-w/2,h0+h,b-e),f.P(ac+w/2,h0+h,b-e)]
     elif side=='r':p=[f.P(b+e,h0,ac+w/2),f.P(b+e,h0,ac-w/2),f.P(b+e,h0+h,ac-w/2),f.P(b+e,h0+h,ac+w/2)]
@@ -131,6 +149,18 @@ def gable(f,a0,a1,b0,b1,he,rise,mat,col,wm,wc,ov=.28,fc=(.92,.92,.9),ends=(True,
     for b,s in((b1+ov,1),(b0-ov,-1)):   # fascia + gutter
         A,B=(x0,x1) if s>0 else (x1,x0);quad('shell',f.k,f.P(A,he-dz-.1,b),f.P(B,he-dz-.1,b),f.P(B,he-dz+t,b),f.P(A,he-dz+t,b),[(0,0),(1,0),(1,1),(0,1)],L['plain'],fc)
         quad('shell',f.k,f.P(B,he-dz-.1,b),f.P(A,he-dz-.1,b),f.P(A,he-.05,b-s*ov),f.P(B,he-.05,b-s*ov),[(0,0),(1,0),(1,1),(0,1)],L['plain'],tint(fc,.55))
+    gc=(.045,.047,.05) if fc[0]>.5 or fc[0]<.2 else tint(fc,.7);pl=L['plain'];U=[(0,0),(1,0),(1,.1),(0,.1)]
+    if he>2.6 and x1-x0>3:
+        for b,s in((b1+ov,1),(b0-ov,-1)):
+            A,B=(x0,x1) if s>0 else (x1,x0);y=he-dz+.03;o=b+s*.115;i=b+s*.005
+            quad('fine',f.k,f.P(A,y-.05,o),f.P(B,y-.05,o),f.P(B,y+.055,o),f.P(A,y+.055,o),U,pl,gc);quad('fine',f.k,f.P(A,y-.09,b+s*.05),f.P(B,y-.09,b+s*.05),f.P(B,y-.05,o),f.P(A,y-.05,o),U,pl,tint(gc,.7));quad('fine',f.k,f.P(A,y+.01,o-s*.01),f.P(B,y+.01,o-s*.01),f.P(B,y+.01,i),f.P(A,y+.01,i),U,pl,tint(gc,.35))
+            wb=b1 if s>0 else b0;xd=(a1-.20) if s>0 else (a0+.20);j=.042;bb=wb+s*.13;y0=-.15
+            for (p,q) in(((-j,j),(j,j)),((j,j),(j,-j)),((-j,-j),(-j,j))):quad('fine',f.k,*[f.P(xd+t[0]*s,h_,bb+t[1]*s) for t,h_ in((p,y0),(q,y0),(q,he-.32),(p,he-.32))],U,pl,gc)
+            quad('fine',f.k,f.P(xd-j*s,he-.36,bb+s*j),f.P(xd+j*s,he-.36,bb+s*j),f.P(xd+j*s,y-.04,o-s*.02),f.P(xd-j*s,y-.04,o-s*.02),U,pl,gc)
+    if mat in('slate','tile'):   # ridge tiles
+        rc=(.52,.50,.48) if mat=='slate' else (.42,.30,.26);yr=he+rise+t;rw=.17;rd=.17*rise/((b1-b0)/2)
+        for s_ in(1,-1):
+            A,B=(x0,x1) if s_>0 else (x1,x0);v=[(0,0),((x1-x0)/2,0),((x1-x0)/2,-.1),(0,-.1)];quad('shell',f.k,f.P(A,yr+.045-rd,bm+s_*rw),f.P(B,yr+.045-rd,bm+s_*rw),f.P(B,yr+.07,bm),f.P(A,yr+.07,bm),v,L['concrete'],rc)
     s=SC[wm]
     for a,sg in((a1,1),(a0,-1)):
         p=[f.P(a,he,b1),f.P(a,he,b0),f.P(a,he+rise,bm)]
@@ -155,16 +185,23 @@ def hip(f,a0,a1,b0,b1,he,rise,mat,col,ov=.35,fc=(.92,.92,.9)):
 def chim(f,a,b,h,mat,col,w=.55,d=1.0,hh=1.5):
     boxx(f,a-w/2,a+w/2,b-d/2,b+d/2,h-1.2,h+hh,mat,tint(col,.8),coll=False)
     boxx(f,a-w/2-.07,a+w/2+.07,b-d/2-.07,b+d/2+.07,h+hh,h+hh+.14,'concrete',(.75,.72,.68),'detail',False)
-    for o in(-.28,.22):boxx(f,a-.12,a+.12,b+o-.12,b+o+.12,h+hh+.14,h+hh+.55,'plain',(.62,.34,.24),'detail',False)
+    for o in((-.30,0.,.30) if d>.95 and int(abs(f.o[0]*3))%3==0 else (-.26,.22)):
+        y0=h+hh+.14;pc=[(.60,.33,.22),(.66,.42,.28),(.74,.64,.46)][int(abs(f.o[1]*3+o*10))%3];rg=[(y0,.125),(y0+.33,.10),(y0+.42,.14)]
+        for (ya,ra),(yb,rb_) in zip(rg,rg[1:]):
+            for i in range(6):t0,t1=i/6*6.2832,(i+1)/6*6.2832;quad('fine',f.k,f.P(a+math.sin(t0)*ra,ya,b+o+math.cos(t0)*ra),f.P(a+math.sin(t1)*ra,ya,b+o+math.cos(t1)*ra),f.P(a+math.sin(t1)*rb_,yb,b+o+math.cos(t1)*rb_),f.P(a+math.sin(t0)*rb_,yb,b+o+math.cos(t0)*rb_),[(0,0),(.1,0),(.1,.1),(0,.1)],L['plain'],pc)
+        if int(abs(f.o[0]*3))%2:
+            for i in range(6):t=(i+.5)/6*6.2832;boxx(F(*f.P(a+math.sin(t)*.115,0,b+o+math.cos(t)*.115)[::2],f.n[0],f.n[1],f.y,f.k),-.03,.03,-.03,.03,y0+.40,y0+.50,'plain',pc,'fine',False)
+        tri('fine',f.k,[f.P(a-.12,y0+.42,b+o+.1),f.P(a+.12,y0+.42,b+o+.1),f.P(a,y0+.42,b+o-.13)],[(0,0),(.1,0),(.05,.1)],L['plain'],(.02,.02,.02))
 STONES=[(1.,1.,1.),(.92,.92,.95),(1.05,1.02,.95),(.82,.82,.84),(.96,.93,.88)]
 DOORS=[(.42,.08,.08),(.08,.18,.32),(.08,.24,.14),(.12,.12,.13),(.78,.78,.76),(.34,.42,.46),(.46,.3,.14),(.05,.11,.10)]
 props=dict(lamps=[],trees=[],post=[],bins=[],park=[],bench=[],peds=[],signs=[])
 placed=[]
 def terrace(x,z,nx,nz,w,seed,shop=None,fl=2,ends=(True,True),wide=False,d=9.2):
+    SURR[0]=1
     r=random.Random(seed);key=ck(x,z)
     pts=[(x+nz*a+nx*b,z-nx*a+nz*b) for a in(-w/2,w/2) for b in(0,-d)];hh=hs([p[0] for p in pts],[p[1] for p in pts]);y=float(max(hh[0],hh[2]))+.12;lo=float(hh.min())-y-.6
     f=F(x,z,nx,nz,y,key);he=(3.0 if shop is None else 3.35)+2.75*(fl-1);c=r.choice(STONES);rn=r.random()
-    wm='stone' if rn<.86 else 'render';wc=c if wm=='stone' else r.choice([(1,1,.97),(.93,.9,.82),(.85,.88,.9)])
+    bk_=random.Random(int(x//42)*911+int(z//42)*37).random();wm=('rubble' if bk_<.34 else 'stone') if rn<.88 else 'render';wc=c if wm!='render' else r.choice([(1,1,.97),(.93,.9,.82),(.85,.88,.9)])
     wall(f,-w/2,0,w/2,0,lo,he,wm,wc);wall(f,w/2,0,w/2,-d,lo,he,wm,wc);bk='brick' if r.random()<.35 else wm;wall(f,w/2,-d,-w/2,-d,lo,he,bk,(1,1,1) if bk=='brick' else wc);wall(f,-w/2,-d,-w/2,0,lo,he,wm,wc)
     rs=d*.27;gable(f,-w/2,w/2,-d,0,he,rs,'slate',tint((1,1,1),r.uniform(.85,1.1)),wm,wc,ov=.22,ends=ends,fc=r.choice([(.9,.9,.88),(.12,.12,.13),(.3,.2,.14)]))
     chim(f,w/2-.32,-d/2,he+rs,'stone' if r.random()<.6 else 'brick',(1,1,1))
@@ -192,6 +229,7 @@ def terrace(x,z,nx,nz,w,seed,shop=None,fl=2,ends=(True,True),wide=False,d=9.2):
             q=[f.P(-w/2+.2,2.25,1.25),f.P(w/2-.2,2.25,1.25),f.P(w/2-.2,2.66,.13),f.P(-w/2+.2,2.66,.13)];
             for i in range(int(w/.4)):
                 a0=-w/2+.2+i*.4;a1=min(a0+.4,w/2-.2);cc=ps if i%2 else (.92,.9,.86);quad('detail',key,f.P(a0,2.25,1.25),f.P(a1,2.25,1.25),f.P(a1,2.66,.13),f.P(a0,2.66,.13),[(0,0),(1,0),(1,1),(0,1)],L['plain'],cc);quad('detail',key,f.P(a1,2.24,1.25),f.P(a0,2.24,1.25),f.P(a0,2.65,.13),f.P(a1,2.65,.13),[(0,0),(1,0),(1,1),(0,1)],L['plain'],tint(cc,.6))
+        SHOPF.append((f,w,seed))
         props['signs'].append([SH[shop],round(float(f.P(0,0,1.5)[0]),1),round(y,1),round(float(f.P(0,0,1.5)[2]),1)])
 def drape(f,a0,a1,b0,b1,mat,col=(1,1,1),up=.03,seg=2.):
     k=max(1,int(abs(b1-b0)/seg));s=SC[mat]
@@ -212,6 +250,7 @@ def fence(p0,p1,hgt,mat,col=(1,1,1),t=.12,surf='shell',coll=True):
         if i==0:quad(surf,key,B2,A,D_,C2,[(0,0),(t/s,0),(t/s,-hgt/s),(0,-hgt/s)],L[mat],col)
         if i==k-1:quad(surf,key,B,A2,D2,C_,[(0,0),(t/s,0),(t/s,-hgt/s),(0,-hgt/s)],L[mat],col)
 def semi(x,z,nx,nz,style,seed,setb,plot,w=None,d=None,across=False,joined=False,pal=None,drv=True,mat=None):
+    SURR[0]=0
     r=random.Random(seed);key=ck(x,z);w=w or {'semi':6.6,'det':9.2,'bung':10.5,'new':8.2}[style];d=d or {'semi':8,'det':8.4,'bung':8.8,'new':8.6}[style]
     pts=[(x+nz*a+nx*b,z-nx*a+nz*b) for a in(-w/2,w/2) for b in(0,-d)];hh=hs([p[0] for p in pts],[p[1] for p in pts]);y=float(hh.mean()*.4+hh.max()*.6)+.1;lo=float(hh.min())-y-.8
     f=F(x,z,nx,nz,y,key);fl=1 if style=='bung' else 2;he=2.55+2.6*(fl-1);srnd=random.Random(seed//50 if pal is None else pal)  # estates share a palette
@@ -578,6 +617,63 @@ if os.environ.get('DBG'):
         for p in g:dr(p,(0,200,0))
     cv2.imwrite('/tmp/dbg.png',im);sys.exit()
 # ---------------- station, bandstand, war memorial, stone bridge, supermarket forecourts
+def ball(f,a,y,b,r,mat,col,sq=.8):
+    n,R_=(6,[(-.75,.55),(-.1,1.),(.55,.8),(1.,.05)]) if r>.2 else (5,[(-.55,.75),(.3,.95),(1.,.05)])
+    for (h0,q0),(h1_,q1) in zip(R_,R_[1:]):
+        for i in range(n):t0,t1=i/n*6.2832,(i+1)/n*6.2832;quad('fine',f.k,*[f.P(a+math.sin(t)*r*q,y+h*r*sq,b+math.cos(t)*r*q) for t,h,q in((t0,h0,q0),(t1,h0,q0),(t1,h1_,q1),(t0,h1_,q1))],[(i*.3,0),(i*.3+.3,0),(i*.3+.3,-.25),(i*.3,-.25)],L[mat],col)
+FLW=[(.85,.12,.22),(.92,.45,.62),(.95,.88,.30),(.70,.30,.80),(.95,.95,.92),(.92,.35,.10)]
+def blooms(f,a,y,b,r,n,rr):
+    for _ in range(n):
+        t=rr.uniform(0,6.28);u=rr.uniform(-.1,.95);q=math.sqrt(max(0,1-u*u))*r*1.03;X,Y,Z=a+math.sin(t)*q,y+u*r*.8,b+math.cos(t)*q;s=rr.uniform(.025,.045);c=rr.choice(FLW)
+        X,Z=X-a,Z-b;l_=math.hypot(X,Z)+1e-6;ux,uz=Z/l_*s,-X/l_*s;X+=a;Z+=b;quad('fine',f.k,f.P(X-ux,Y-s*.6,Z-uz),f.P(X+ux,Y-s*.6,Z+uz),f.P(X+ux,Y+s,Z+uz),f.P(X-ux,Y+s,Z-uz),[(0,0),(.05,0),(.05,.05),(0,.05)],L['plain'],c)
+def disc(f,a,y,b,r,col,n=10,th=.03,lay='plain'):
+    P_=[(math.sin(i/n*6.2832)*r,math.cos(i/n*6.2832)*r) for i in range(n)]
+    for i in range(n):
+        p,q=P_[i],P_[(i+1)%n];tri('fine',f.k,[f.P(a,y,b),f.P(a+p[0],y,b+p[1]),f.P(a+q[0],y,b+q[1])],[(.5,.5),(.5+p[0],.5+p[1]),(.5+q[0],.5+q[1])],L[lay],col);quad('fine',f.k,f.P(a+p[0],y-th,b+p[1]),f.P(a+q[0],y-th,b+q[1]),f.P(a+q[0],y,b+q[1]),f.P(a+p[0],y,b+p[1]),[(0,0),(.1,0),(.1,.1),(0,.1)],L[lay],tint(col,.7))
+def cafe_set(f,a,b,rr,par=False):
+    m=rr.choice([(.10,.11,.12),(.52,.54,.55),(.12,.22,.18)]);disc(f,a,.73,b,.34,rr.choice([(.40,.27,.16),(.62,.63,.64),(.85,.84,.80)]));boxx(f,a-.022,a+.022,b-.022,b+.022,0,.70,'plain',m,'fine',False);disc(f,a,.03,b,.22,m,8)
+    for t in(rr.uniform(0,1.5),rr.uniform(2.6,3.8)):
+        X,Z=a+math.sin(t)*.68,b+math.cos(t)*.68;g=F(*f.P(X,0,Z)[::2],-(f.r[0]*math.sin(t)+f.n[0]*math.cos(t)),-(f.r[1]*math.sin(t)+f.n[1]*math.cos(t)),f.y,f.k)
+        boxx(g,-.20,.20,-.20,.20,.43,.455,'plain',m,'fine',False)
+        for u in(-.18,.18):
+            for v in(-.18,.18):boxx(g,u-.012,u+.012,v-.012,v+.012,0,.88 if v<0 else .43,'plain',m,'fine',False)
+        for y in(.60,.72,.84):boxx(g,-.18,.18,-.19,-.17,y,y+.05,'plain',m,'fine',False)
+    if par:
+        c=rr.choice([(.55,.07,.09),(.08,.22,.16),(.10,.16,.32),(.90,.86,.76)]);boxx(f,a-.02,a+.02,b-.02,b+.02,.7,2.55,'plain',(.6,.58,.52),'fine',False);n=8
+        for i in range(n):t0,t1=i/n*6.2832,(i+1)/n*6.2832;p,q=[f.P(a+math.sin(t)*1.25,2.12,b+math.cos(t)*1.25) for t in(t0,t1)];z=f.P(a,2.6,b);k=1. if i%2 else .86;tri('shell',f.k,[p,q,z],[(0,0),(.4,0),(.2,.5)],L['plain'],tint(c,k));tri('fine',f.k,[q,p,(z[0],z[1]-.03,z[2])],[(0,0),(.4,0),(.2,.5)],L['plain'],tint(c,.45))
+def planter(f,a,b,rr,l=.9):
+    c=rr.choice([(.30,.22,.15),(.42,.44,.45),(.16,.18,.18)]);boxx(f,a-l/2,a+l/2,b-.2,b+.2,0,.46,'timber' if c[0]<.35 and c[0]>.2 else 'concrete',tint(c,1.6),'fine',False)
+    for i in range(max(1,int(l/.33))):x=a-l/2+.18+i*.33;ball(f,x,.55,b,.22,'hedge',(1.25,1.2,1.));blooms(f,x,.55,b,.22,9,rr)
+def basket(f,a,y,rr):
+    boxx(f,a-.012,a+.012,.0,.42,y+.52,y+.545,'plain',(.04,.04,.04),'fine',False);boxx(f,a-.006,a+.006,.34,.352,y+.1,y+.53,'plain',(.04,.04,.04),'fine',False);ball(f,a,y,.34,.24,'hedge',(1.2,1.2,1.),1.);blooms(f,a,y,.34,.24,16,rr)
+def aboard(f,a,b,rr):
+    c=rr.choice([(.06,.07,.07),(.36,.08,.08),(.08,.20,.15)])
+    for s_ in(1,-1):
+        p=[f.P(a-.27*s_,0,b+.2*s_),f.P(a+.27*s_,0,b+.2*s_),f.P(a+.27*s_,.95,b+.02*s_),f.P(a-.27*s_,.95,b+.02*s_)];quad('fine',f.k,*p,[(0,0),(.3,0),(.3,.5),(0,.5)],L['timber'],(.8,.7,.6));g=[f.P(a-.22*s_,.12,b+.2*s_),f.P(a+.22*s_,.12,b+.2*s_),f.P(a+.22*s_,.88,b+.055*s_),f.P(a-.22*s_,.88,b+.055*s_)];quad('fine',f.k,*g,[(0,0),(.3,0),(.3,.5),(0,.5)],L['plain'],c)
+        for i in range(5):
+            y=.76-i*.12;w_=rr.uniform(.09,.18);o=.2-(y/.95)*.18+.028;quad('fine',f.k,f.P(a-w_*s_,y,b+o*s_),f.P(a+w_*s_,y,b+o*s_),f.P(a+w_*s_,y+.035,b+(o-.006)*s_),f.P(a-w_*s_,y+.035,b+(o-.006)*s_),[(0,0),(.1,0),(.1,.1),(0,.1)],L['plain'],(.9,.88,.8))
+def crates(f,a,b,rr):
+    for i in range(3):
+        for j in range(2):
+            x=a-.55+i*.55;h_=.22+.22*(1-j);z=b+(j-.5)*.42;boxx(f,x-.25,x+.25,z-.2,z+.2,h_-.22 if j else 0,h_+.2,'timber',(1.1,1.,.85),'fine',False);c=rr.choice([(.72,.10,.07),(.80,.48,.08),(.24,.42,.10),(.60,.50,.22),(.35,.10,.20)])
+            for q in range(4):ball(f,x-.15+(q%2)*.28,h_+.22,z-.09+(q//2)*.18,.085,'plain',tint(c,rr.uniform(.8,1.15)),.9)
+def dress_shops(rd_,ok=None):
+    """tables, planters, baskets and A-boards outside the shops, wherever the pavement is wide enough"""
+    n=0
+    for f,w,seed in SHOPF:
+        rr=random.Random(seed*31+7);clear=lambda a,b:not rd_.contains(Point(*f.P(a,0,b)[::2])) and (ok is None or ok(*f.P(a,0,b)[::2]))
+        y=lambda a,b:F(*f.P(a,0,b)[::2],f.n[0],f.n[1],h1(*f.P(a,0,b)[::2])+.03,ck(*f.P(a,0,b)[::2]))
+        if rr.random()<.45:
+            for a in((-w/2+.55,w/2-.55) if w>4 else (0.,)):basket(F(f.o[0],f.o[1],f.n[0],f.n[1],f.y,f.k),a,2.75+0*seed,rr) if rr.random()<.9 else None
+        k=rr.random();deep=clear(0,3.4) and clear(-w/2,3.4) and clear(w/2,3.4);mid=clear(0,1.9)
+        if k<.34 and deep:
+            for i in range(max(1,int((w-.6)/1.9))):a=-w/2+1.1+i*1.9;cafe_set(y(a,1.9),0,0,rr,par=rr.random()<.45);n+=1
+            planter(y(-w/2+.1,1.6),0,0,rr,.7)
+        elif k<.50 and mid:
+            for a in(-w/2+.5,w/2-.5):planter(y(a,.55),0,0,rr,.7);n+=1
+        elif k<.66 and mid:crates(y(-w*.22,.62),0,0,rr);n+=1
+        if rr.random()<.42 and mid:aboard(y(w*.30,1.35),0,0,rr);n+=1
+    print('shop dressing',n,'of',len(SHOPF))
 def small():
     x,z=w2(1137,1287);f=F(x,z,.6,-.8,h1(x,z),ck(x,z))
     for i in range(8):
@@ -589,7 +685,7 @@ def small():
     hip(f,-2.9,2.9,-2.9,2.9,3.4,1.6,'slate',(1,1,1))
     wx,wz=w2(1128,1262);y=h1(wx,wz);f=F(wx,wz,0,1,y,ck(wx,wz)) # memorial
     boxx(f,-1.5,1.5,-1.5,1.5,-.6,.35,'stone');boxx(f,-1,1,-1,1,.35,.75,'stone');boxx(f,-.4,.4,-.4,.4,.75,2.2,'stone');boxx(f,-.2,.2,-.2,.2,2.2,5,'stone');boxx(f,-.8,.8,-.18,.18,3.9,4.25,'stone')
-small()
+small();dress_shops(road.buffer(.6))
 # street furniture
 for i,(e,l) in enumerate(zip(E,lines)):
     if e['urb'] and e['c']!='V':
@@ -804,7 +900,7 @@ for key,sf in S.items():
     o=np.array([key[0]*CH+CH/2,0,key[1]*CH+CH/2]);bb=b''
     def packs(A):
         ps=[np.asarray(q,np.float32).reshape(-1,3) for q in A.p];return ps
-    for name in('ground','ground2','shell','detail'):
+    for name in('ground','ground2','shell','detail','fine'):
         if name not in sf:continue
         A=sf[name]
         if name=='ground':p,n_,u,l_,c=[np.concatenate(q).astype(np.float32) for q in(A.p,A.n,A.u,A.l,A.c)]

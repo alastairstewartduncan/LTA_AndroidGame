@@ -1,3 +1,4 @@
 game/.godot/
 *.idsig
 __pycache__/
+dist/base/
