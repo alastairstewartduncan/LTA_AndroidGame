@@ -1,7 +1,15 @@
 {
  "game": "KTA",
- "code": 8,
- "name": "1.6.0",
+ "code": 9,
+ "name": "1.7.0",
  "date": "2026-12-30",
- "packs": {}
+ "packs": {
+  "8": {
+   "size": 6801776,
+   "sha256": "40aafefff377e86bf67d22feeeadd5018368e4e46174d1fdc4a8fb6986d48723",
+   "files": [
+    "update/kta/9-on-8.0"
+   ]
+  }
+ }
 }
